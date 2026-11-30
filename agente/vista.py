@@ -62,6 +62,7 @@ def _trabajador():
                 browser = None
                 _CDP.clear()
                 _IDS.clear()
+                _ESTADO["frente"] = ""
             continue
         _ESTADO["uso"] = time.time()
         try:
@@ -185,10 +186,34 @@ def _capturar(ctx, pg, calidad=CALIDAD, previo=""):
     return {"img": img, "tipo": tipo, "hash": huella, "ancho": ancho, "alto": alto}
 
 
+def _tab_activa():
+    """Id de la pestaña que está al frente en el navegador (Chrome la lista primera en /json/list)."""
+    try:
+        import json
+        import urllib.request
+        import navegador
+        with urllib.request.urlopen(f"http://127.0.0.1:{navegador.PUERTO_CDP}/json/list", timeout=2) as r:
+            for t in json.loads(r.read().decode("utf-8")):
+                if t.get("type") == "page":
+                    return t.get("id", "")
+    except Exception:
+        pass
+    return ""
+
+
 def _publicar(ctx):
-    """Saca la foto de la pestaña que se está mirando y, si cambió, la publica para la transmisión."""
-    pg = _pagina(ctx, _ESTADO["tab"])
+    """Saca la foto de la pestaña que se está mirando y, si cambió, la publica para la transmisión.
+    OJO: la pestaña tiene que estar AL FRENTE: Chrome casi no dibuja las de fondo (~1 por segundo)
+    y cada foto de una pestaña de fondo tarda ~1 s."""
+    tid = _ESTADO["tab"] or _tab_activa()
+    pg = _pagina(ctx, tid)
     tid = _id(ctx, pg)
+    if _ESTADO.get("frente") != tid:
+        try:
+            pg.bring_to_front()
+        except Exception:
+            pass
+        _ESTADO["frente"] = tid
     cap = _capturar(ctx, pg, previo=_ESTADO["hash"])
     if cap.get("igual"):
         return
