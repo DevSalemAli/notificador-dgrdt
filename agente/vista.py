@@ -25,7 +25,8 @@ _IDS = {}            # página → id de pestaña
 # transmisión: último cuadro publicado + aviso a quienes esperan
 _COND = threading.Condition()
 _CUADRO = {"seq": 0, "img": b"", "meta": {}}
-_ESTADO = {"tab": "", "hasta": 0.0, "actividad": 0.0, "hash": "", "forzar": False}
+_ESTADO = {"tab": "", "hasta": 0.0, "actividad": 0.0, "hash": "", "forzar": False, "uso": 0.0}
+SOLTAR_TRAS = 15    # segundos sin nadie mirando: se suelta la conexión al navegador (ver _trabajador)
 
 # teclas permitidas desde la web
 TECLAS = {"Enter": "Enter", "Tab": "Tab", "ShiftTab": "Shift+Tab", "Backspace": "Backspace",
@@ -47,9 +48,22 @@ def _trabajador():
     while True:
         mirando = time.time() < _ESTADO["hasta"]
         try:
-            t = _COLA.get(timeout=0.03 if mirando else 1.0)
+            t = _COLA.get(timeout=0.03 if mirando else 1.0)    # None = solo despertar
         except queue.Empty:
             t = None
+        if t is None and not mirando:
+            # Nadie mirando: al rato se suelta la conexión. Si no, Playwright va acumulando miles de
+            # avisos de las páginas (Outlook no para) y la próxima foto tarda segundos en salir.
+            if browser is not None and time.time() - _ESTADO["uso"] > SOLTAR_TRAS:
+                try:
+                    browser.close()      # conectado por CDP: solo se desconecta, el navegador sigue abierto
+                except Exception:
+                    pass
+                browser = None
+                _CDP.clear()
+                _IDS.clear()
+            continue
+        _ESTADO["uso"] = time.time()
         try:
             if browser is None or not browser.is_connected():
                 _CDP.clear()
@@ -201,6 +215,7 @@ def mirar(tab=""):
         _ESTADO["tab"] = tab
         _ESTADO["hash"] = ""
     _ESTADO["hasta"] = time.time() + 6
+    _ESTADO["uso"] = time.time()
 
 
 def nueva_mirada(tab=""):
@@ -208,6 +223,7 @@ def nueva_mirada(tab=""):
     mirar(tab)
     _ESTADO["hash"] = ""
     _ESTADO["forzar"] = True
+    _COLA.put(None)          # despertar al hilo de la vista ya (no esperar hasta 1 s)
     with _COND:
         return _CUADRO["seq"]
 
