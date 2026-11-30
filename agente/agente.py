@@ -8,12 +8,15 @@ Servidor local (solo en esta PC, http://127.0.0.1:8765) que:
 
 Se inicia con INICIAR-NOTIFICADOR.bat (o el acceso directo del escritorio).
 """
+import base64
+import hashlib
 import json
 import mimetypes
 import os
 import re
 import secrets
 import sys
+import struct
 import threading
 import time
 import urllib.parse
@@ -30,7 +33,7 @@ import trabajos    # noqa: E402
 from rutas import BASE, CASOS  # noqa: E402
 
 PUERTO = 8765
-VERSION = "1.4"
+VERSION = "1.5"
 
 
 def _token_persistente():
@@ -75,6 +78,78 @@ def _bloqueado():
         ahora = time.time()
         _FALLAS[:] = [x for x in _FALLAS if ahora - x < 600]
         return len(_FALLAS) >= 5
+
+
+def _registrar_falla():
+    with _FALLAS_LOCK:
+        _FALLAS.append(time.time())
+    time.sleep(1)
+
+
+# ---- Sesiones del login (agente en la nube): cada entrada con la clave crea una sesión que vence.
+# Se guardan solo las huellas (sha256) de los tokens: aunque alguien lea el archivo, no le sirven.
+SESIONES_ARCHIVO = os.path.join(BASE, "sesiones.json")
+DURACION_DIA = 14 * 3600            # una jornada
+DURACION_RECORDAR = 7 * 24 * 3600   # «recordarme en esta PC»
+_SESIONES = {}
+_SES_LOCK = threading.Lock()
+
+
+def _huella(tok):
+    return hashlib.sha256(tok.encode("utf-8")).hexdigest()
+
+
+def _guardar_sesiones():
+    try:
+        tmp = SESIONES_ARCHIVO + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_SESIONES, f)
+        os.replace(tmp, SESIONES_ARCHIVO)
+    except Exception:
+        pass
+
+
+def _cargar_sesiones():
+    try:
+        with open(SESIONES_ARCHIVO, "r", encoding="utf-8") as f:
+            datos = json.load(f)
+        ahora = time.time()
+        _SESIONES.update({k: v for k, v in datos.items() if v.get("vence", 0) > ahora})
+    except Exception:
+        pass
+
+
+def _nueva_sesion(recordar):
+    tok = secrets.token_urlsafe(32)
+    vence = time.time() + (DURACION_RECORDAR if recordar else DURACION_DIA)
+    with _SES_LOCK:
+        _SESIONES[_huella(tok)] = {"vence": vence, "creada": time.time()}
+        _guardar_sesiones()
+    return tok, vence
+
+
+def _sesion_valida(tok):
+    h = _huella(tok)
+    with _SES_LOCK:
+        s = _SESIONES.get(h)
+        if not s:
+            return False
+        if s.get("vence", 0) < time.time():
+            _SESIONES.pop(h, None)
+            _guardar_sesiones()
+            return False
+        return True
+
+
+def _cerrar_sesiones(salvo=None):
+    with _SES_LOCK:
+        for h in list(_SESIONES):
+            if h != salvo:
+                _SESIONES.pop(h, None)
+        _guardar_sesiones()
+
+
+_cargar_sesiones()
 # Páginas web que pueden usar este agente desde el navegador (además de la que sirve él mismo).
 # El navegador manda el encabezado Origin y una página no lo puede falsificar.
 ORIGENES_WEB = {"https://notificador-dgrdt.vercel.app"} | {
@@ -149,6 +224,10 @@ class Handler(BaseHTTPRequestHandler):
         tok = self.headers.get("X-Agente-Token", "")
         if not tok and query:
             tok = (urllib.parse.parse_qs(query).get("k") or [""])[0]
+        if not tok:
+            return False
+        if self._es_remoto():
+            return _sesion_valida(tok)        # desde internet: solo sesiones del login (vencen)
         return secrets.compare_digest(tok, TOKEN)
 
     def _body(self):
@@ -222,6 +301,32 @@ class Handler(BaseHTTPRequestHandler):
                                "windows": os.name == "nt", **estado_sesiones(), "config": config.cargar()})
         if ruta == "/api/config":
             return self._json(config.cargar())
+        if ruta == "/api/vista/stream":
+            # transmisión en vivo de la ventana remota: [4 bytes largo meta][4 bytes largo imagen][meta JSON][imagen]
+            import vista
+            q = urllib.parse.parse_qs(url.query)
+            ultimo = vista.nueva_mirada((q.get("id") or [""])[0])
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Cache-Control", "no-store, no-transform")
+            self.send_header("X-Accel-Buffering", "no")
+            self._cors()
+            self.end_headers()
+            fin = time.time() + 25
+            try:
+                while time.time() < fin:
+                    vista.mirar()
+                    cuadro = vista.esperar_cuadro(ultimo, timeout=2.0)
+                    if cuadro:
+                        ultimo, img, meta = cuadro
+                        datos = json.dumps(meta, ensure_ascii=False).encode("utf-8")
+                    else:
+                        img, datos = b"", b'{"latido":1}'
+                    self.wfile.write(struct.pack(">II", len(datos), len(img)) + datos + img)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                pass
+            return
         if ruta == "/api/vista/pestanias":
             import vista
             try:
@@ -232,19 +337,24 @@ class Handler(BaseHTTPRequestHandler):
             import vista
             q = urllib.parse.parse_qs(url.query)
             try:
-                c = vista.captura((q.get("id") or [""])[0], int((q.get("q") or ["55"])[0]))
+                c = vista.captura((q.get("id") or [""])[0], int((q.get("q") or [str(vista.CALIDAD)])[0]),
+                                  (q.get("h") or [""])[0])
             except Exception as e:
                 return self._json({"error": str(e)}, 500)
-            self.send_response(200)
-            self.send_header("Content-Type", c.get("tipo") or "image/jpeg")
-            self.send_header("Content-Length", str(len(c["img"])))
+            igual = c.get("igual")
+            self.send_response(204 if igual else 200)       # 204 = la pantalla no cambió
+            if not igual:
+                self.send_header("Content-Type", c.get("tipo") or "image/jpeg")
+                self.send_header("Content-Length", str(len(c["img"])))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Hash", c["hash"])
             self.send_header("X-Ancho", str(c["ancho"]))
             self.send_header("X-Alto", str(c["alto"]))
-            self.send_header("Access-Control-Expose-Headers", "X-Ancho, X-Alto")
+            self.send_header("Access-Control-Expose-Headers", "X-Ancho, X-Alto, X-Hash")
             self._cors()
             self.end_headers()
-            self.wfile.write(c["img"])
+            if not igual:
+                self.wfile.write(c["img"])
             return
         if ruta == "/api/trabajos":
             return self._json(trabajos.listar())
@@ -288,9 +398,43 @@ class Handler(BaseHTTPRequestHandler):
         if ruta == "/api/vista/accion":
             import vista
             try:
-                return self._json({"ok": bool(vista.accion(str(body.get("id") or ""), body))})
+                r = vista.accion(str(body.get("id") or ""), body, con_captura=bool(body.get("captura")))
             except Exception as e:
                 return self._json({"error": str(e)}, 500)
+            c = r.get("captura")
+            if c and not c.get("igual"):
+                c["img"] = base64.b64encode(c["img"]).decode("ascii")
+            return self._json(r)
+        if ruta == "/api/remoto/salir":
+            tok = self.headers.get("X-Agente-Token", "")
+            with _SES_LOCK:
+                _SESIONES.pop(_huella(tok), None)
+                _guardar_sesiones()
+            return self._json({"ok": True})
+        if ruta == "/api/remoto/clave":
+            # cambiar la clave del agente (pide la actual); cierra las demás sesiones
+            if not self._es_remoto() or not _clave_remota():
+                return self._json({"error": "Solo para el agente en la nube"}, 400)
+            if _bloqueado():
+                return self._json({"error": "Demasiados intentos con clave incorrecta: esperá 10 minutos"}, 429)
+            actual = str(body.get("actual") or "").strip()
+            nueva = str(body.get("nueva") or "").strip()
+            if not secrets.compare_digest(actual.encode("utf-8"), _clave_remota().encode("utf-8")):
+                _registrar_falla()
+                return self._json({"error": "La clave actual no es correcta"}, 401)
+            if len(nueva) < 10:
+                return self._json({"error": "La clave nueva tiene que tener al menos 10 caracteres"}, 400)
+            ruta_clave = os.path.join(BASE, "clave_remota.txt")
+            tmp = ruta_clave + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(nueva)
+            try:
+                os.chmod(tmp, 0o600)
+            except Exception:
+                pass
+            os.replace(tmp, ruta_clave)
+            _cerrar_sesiones(salvo=_huella(self.headers.get("X-Agente-Token", "")))
+            return self._json({"ok": True})
         if ruta == "/api/trabajos":
             if not (body.get("notificaciones") or []):
                 return self._json({"error": "no hay notificaciones"}, 400)
@@ -337,14 +481,14 @@ class Handler(BaseHTTPRequestHandler):
         if _bloqueado():
             return self._json({"error": "Demasiados intentos con clave incorrecta: esperá 10 minutos"}, 429)
         try:
-            dada = str(self._body().get("clave") or "").strip()
+            datos = self._body()
         except Exception:
-            dada = ""
+            datos = {}
+        dada = str(datos.get("clave") or "").strip()
         if dada and secrets.compare_digest(dada.encode("utf-8"), clave.encode("utf-8")):
-            return self._json({"ok": True, "token": TOKEN, "version": VERSION})
-        with _FALLAS_LOCK:
-            _FALLAS.append(time.time())
-        time.sleep(1)
+            tok, vence = _nueva_sesion(bool(datos.get("recordar")))
+            return self._json({"ok": True, "token": tok, "vence": int(vence), "version": VERSION})
+        _registrar_falla()
         return self._json({"error": "Clave incorrecta"}, 401)
 
 

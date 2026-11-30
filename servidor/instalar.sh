@@ -92,18 +92,12 @@ KillMode=process"
 # KillMode=process: al reiniciar el agente (por ejemplo al actualizarlo) el navegador sigue abierto
 # y no se pierden las sesiones de GEDO/SADE.
 
-# HTTPS (certificado automático) + ventana remota protegida con la clave
+# HTTPS (certificado automático). La ventana remota va dentro de la web (transmisión por el agente):
+# flush_interval -1 = reenviar cada imagen apenas sale (sin acumular). noVNC queda solo local (por SSH).
 sudo tee /etc/caddy/Caddyfile >/dev/null <<EOF
 $HOST {
-	encode gzip
-	handle_path /vnc/* {
-		basicauth {
-			notificador $HASH
-		}
-		reverse_proxy 127.0.0.1:6080
-	}
-	handle {
-		reverse_proxy 127.0.0.1:8765
+	reverse_proxy 127.0.0.1:8765 {
+		flush_interval -1
 	}
 }
 EOF

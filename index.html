@@ -154,16 +154,33 @@
   .nube .tt{font-weight:600;font-size:13px;color:var(--text)}
   .nube input{width:100%;box-sizing:border-box;font-family:inherit;font-size:13px}
   .remota{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 9px;font-size:12px}
-  .vista-fondo{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;z-index:1000;padding:12px}
-  .vista{background:var(--surface);border:1px solid var(--border-strong);border-radius:var(--r);width:min(1240px,100%);max-height:100%;display:flex;flex-direction:column;gap:8px;padding:10px;overflow:auto}
-  .vista-barra,.vista-teclado{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-  .vista-barra select{max-width:300px}
-  .vista-barra input,.vista-teclado input[type=password],.vista-teclado input[type=text]{flex:1;min-width:160px;font-family:inherit;font-size:13px}
-  .vista-pantalla{position:relative;background:#000;border-radius:var(--r-sm);overflow:hidden;min-height:220px}
-  .vista-pantalla img{display:block;width:100%;height:auto;cursor:crosshair;user-select:none}
-  .vista-estado{position:absolute;top:8px;right:10px;color:#fff;background:rgba(0,0,0,.6);padding:2px 9px;border-radius:6px;font-size:12px}
-  .vista-estado:empty{display:none}
-  .vista-ayuda{font-size:12px}
+  .vista-fondo{position:fixed;inset:0;background:rgba(5,8,14,.74);display:none;align-items:center;justify-content:center;z-index:1000;padding:10px}
+  .vista{background:var(--surface);border:1px solid var(--border-strong);border-radius:var(--r-lg);width:min(1400px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+  .vista-arriba{display:flex;align-items:flex-end;gap:6px;padding:8px 8px 0;background:var(--surface-2)}
+  .vista-tabs{display:flex;gap:4px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:thin}
+  .vtab{display:flex;align-items:center;gap:6px;max-width:240px;padding:8px 10px;border-radius:9px 9px 0 0;background:var(--surface-3);color:var(--text-2);font-size:12.5px;cursor:pointer;white-space:nowrap;user-select:none}
+  .vtab span{overflow:hidden;text-overflow:ellipsis}
+  .vtab.activa{background:var(--surface);color:var(--text);font-weight:600}
+  .vtab-x{border:0;background:transparent;color:inherit;font-size:15px;line-height:1;cursor:pointer;padding:0 3px;border-radius:4px}
+  .vtab-x:hover{background:rgba(255,255,255,.14)}
+  .vbtn{border:1px solid var(--border-strong);background:var(--surface);color:var(--text);border-radius:8px;min-width:34px;height:32px;cursor:pointer;font-size:15px;margin-bottom:4px}
+  .vbtn:hover{background:var(--surface-3)}
+  .vista-vivo{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;white-space:nowrap;margin:0 6px 12px}
+  .vista-vivo i{width:8px;height:8px;border-radius:50%;background:#e0a100;display:inline-block}
+  .vista-vivo.ok{color:var(--text-2)}
+  .vista-vivo.ok i{background:#2ecc71;box-shadow:0 0 0 3px rgba(46,204,113,.22)}
+  .vista-nav{display:flex;gap:6px;align-items:center;padding:8px;background:var(--surface)}
+  .vista-nav .vbtn{margin:0}
+  .vista-nav input{flex:1;min-width:120px;height:32px;border-radius:16px;padding:0 14px;font-family:inherit;font-size:13px;border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text)}
+  .vista-pantalla{position:relative;background:#0b0f16;outline:none;display:flex;justify-content:center;align-items:flex-start;overflow:auto;min-height:220px;border-top:2px solid transparent;border-bottom:2px solid transparent}
+  .vista-pantalla.foco{border-color:var(--azul2)}
+  .vista-pantalla canvas{display:block;max-width:100%;max-height:calc(100vh - 150px);width:auto;height:auto;user-select:none}
+  .vista-cargando{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;color:#cfd8e3;font-size:14px;background:#0b0f16}
+  .vista-entrada{position:absolute;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;resize:none;border:0;padding:0;overflow:hidden}
+  .vista-onda{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:2px solid #4da3ff;pointer-events:none;animation:vonda .45s ease-out forwards}
+  @keyframes vonda{from{transform:scale(.4);opacity:1}to{transform:scale(1.7);opacity:0}}
+  .vista-pie{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:7px 12px;font-size:12px;background:var(--surface-2);color:var(--text-2)}
+  .vista-pie b{color:var(--text)}
   .pregunta{margin-top:7px;display:flex;flex-direction:column;gap:7px}
   .pregunta input{width:100%;box-sizing:border-box;font-family:inherit;font-size:13px}
   .pregunta .row{display:flex;gap:6px;flex-wrap:wrap;margin:0}
@@ -1206,26 +1223,43 @@ function leerNube(){
 // Ventana remota completa (noVNC): solo entrando directo al servidor (no pasa por Vercel).
 const ventanaRemota = () => AGENTE.base+"/vnc/vnc.html?autoconnect=1&resize=scale&reconnect=1&path=vnc/websockify";
 function usarNube(url, token){ AGENTE.on=true; AGENTE.remoto=true; AGENTE.base=url; AGENTE.token=token; iniciarAgente(); }
-async function conectarNube(url, clave){
+async function conectarNube(url, clave, recordar){
   url=(url||"").trim().replace(/\/+$/,"") || NUBE_POR_DEFECTO;
   if(!/^https:\/\/[^\s\/]+(\/[^\s]*)?$/i.test(url)) return {ok:false, error:"La dirección tiene que empezar con https://"};
   if(!clave) return {ok:false, error:"Falta la clave del agente."};
   try{
-    const r=await fetch(url+"/api/remoto/entrar",{ method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({clave}), cache:"no-store" });
+    const r=await fetch(url+"/api/remoto/entrar",{ method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({clave, recordar:!!recordar}), cache:"no-store" });
     const j=await r.json().catch(()=>({}));
     if(!r.ok || !j.token) return {ok:false, error:j.error||("El servidor respondió "+r.status)};
-    try{ localStorage.setItem(NUBE_KEY, JSON.stringify({url, token:j.token})); }catch(e){}
+    try{ localStorage.setItem(NUBE_KEY, JSON.stringify({url, token:j.token, vence:j.vence||0})); }catch(e){}
+    _avisoVencida=false;
     usarNube(url, j.token);
     return {ok:true};
   }catch(e){ return {ok:false, error:"No pude conectarme a "+url+" (¿está prendido el servidor? ¿la dirección es correcta?)."}; }
 }
-function desconectarNube(){ try{ localStorage.removeItem(NUBE_KEY); }catch(e){} location.reload(); }
+// Se olvida la sesión (se queda la dirección, para volver a entrar solo con la clave)
+function olvidarSesionNube(){ const n=leerNube()||{}; try{ localStorage.setItem(NUBE_KEY, JSON.stringify({url:n.url||NUBE_POR_DEFECTO})); }catch(e){} }
+async function cerrarSesionNube(){
+  try{ await api("/api/remoto/salir",{method:"POST",body:"{}"}); }catch(e){}
+  olvidarSesionNube(); location.reload();
+}
+let _avisoVencida=false;
+function sesionVencida(){
+  if(!AGENTE.remoto) return;
+  olvidarSesionNube();
+  AGENTE.on=false; AGENTE.remoto=false; AGENTE.token="";
+  if(typeof cerrarVista==="function" && VISTA.abierta) cerrarVista();
+  if(!_avisoVencida){ _avisoVencida=true; toast("Tu sesión del agente venció: volvé a entrar con la clave","err"); }
+  const cb=$("agenteCfgBox"); if(cb){ cb.style.display="none"; delete cb.dataset.armado; }
+  renderAuto();
+}
 const AUTO = { corriendo:false, cfg:null, ses:{}, tid:null };
 let AGENTE_INI = false;
 async function api(path, opts){
   opts=opts||{};
   const r=await fetch(AGENTE.base+path,{ method:opts.method||"GET", body:opts.body, cache:"no-store", headers:{"Content-Type":"application/json","X-Agente-Token":AGENTE.token} });
   const j=await r.json().catch(()=>({}));
+  if(r.status===401 && AGENTE.remoto){ sesionVencida(); throw new Error("La sesión del agente venció"); }
   if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
   return j;
 }
@@ -1260,9 +1294,10 @@ function renderConectar(box){
     <h3>🤖 Notificar automáticamente</h3>
     <p class="muted" style="margin:0 0 9px;font-size:12.5px">Lo hace el agente <b>«Notificador DGRDT»</b>: envía el mail desde Outlook web, firma en GEDO, vincula y hace el pase, y agenda.</p>
     <div class="nube">
-      <div class="tt">☁️ Agente en la nube</div>
+      <div class="tt">🔒 Agente en la nube · iniciar sesión</div>
       <input type="password" id="nubeClave" placeholder="Clave del agente" autocomplete="current-password">
-      <button class="btn go" id="btnNube">☁️ Conectar con el agente en la nube</button>
+      <label class="chk" style="margin:0"><input type="checkbox" id="nubeRecordar"> Recordarme en esta PC (7 días; si no, hasta el fin del día)</label>
+      <button class="btn go" id="btnNube">☁️ Entrar al agente en la nube</button>
       <details class="muted" style="font-size:12px"${NUBE_POR_DEFECTO?"":" open"}><summary>Otra dirección</summary>
         <input type="text" id="nubeUrl" placeholder="${escapeHtml(NUBE_POR_DEFECTO||"https://…")} (vacío = la de siempre)" value="${escapeHtml(nube.url && nube.url!==NUBE_POR_DEFECTO ? nube.url : "")}" spellcheck="false" style="margin-top:6px">
       </details>
@@ -1273,9 +1308,9 @@ function renderConectar(box){
   const irNube=async()=>{
     const b=$("btnNube"), m=$("conMsg");
     b.disabled=true; b.textContent="⏳ Conectando…"; m.textContent="";
-    const r=await conectarNube($("nubeUrl").value, $("nubeClave").value);
-    if(r.ok){ toast("Conectado con el agente en la nube ✓","ok"); renderAuto(); return; }
-    b.disabled=false; b.textContent="☁️ Conectar con el agente en la nube"; m.textContent=r.error;
+    const r=await conectarNube($("nubeUrl").value, $("nubeClave").value, $("nubeRecordar").checked);
+    if(r.ok){ toast("Sesión iniciada en el agente ✓","ok"); renderAuto(); return; }
+    b.disabled=false; b.textContent="☁️ Entrar al agente en la nube"; m.textContent=r.error;
   };
   $("btnNube").onclick=irNube;
   $("nubeClave").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); irNube(); } });
@@ -1343,7 +1378,7 @@ function renderAuto(){
   box.innerHTML=`
     <h3>🤖 Notificar automáticamente</h3>
     <div class="sesion" id="sesBox"></div>
-    ${AGENTE.remoto?`<div class="remota"><button class="btn sec sm" id="btnVista">🖥️ Ventana remota</button><span class="muted">☁️ Agente en la nube · para iniciar sesión, usá la ventana remota · <a href="#" id="lnkDesc">desconectar</a></span></div>`:""}
+    ${AGENTE.remoto?`<div class="remota"><button class="btn sec sm" id="btnVista">🖥️ Ventana remota</button><span class="muted">☁️ Agente en la nube · para entrar a Outlook, GEDO o Google usá la ventana remota · <a href="#" id="lnkDesc">🔒 cerrar sesión</a></span></div>`:""}
     <label class="chk"><input type="checkbox" id="pMail" ${hayMail?"checked":"disabled"}> Enviar el mail desde Outlook web</label>
     <label class="chk"><input type="checkbox" id="pPdf" checked> Guardar el PDF del mail enviado</label>
     <label class="chk"><input type="checkbox" id="pGedo" checked> GEDO: Notificación fehaciente (firmar y descargar)</label>
@@ -1359,7 +1394,7 @@ function renderAuto(){
   $("pMail").onchange=encadenar; $("pPdf").onchange=encadenar; $("pGedo").onchange=encadenar;
   if(AUTO.cfg && AUTO.cfg.vincular===false) $("pVinc").checked=false;
   $("btnAuto").onclick=lanzarAuto;
-  if($("lnkDesc")) $("lnkDesc").onclick=e=>{ e.preventDefault(); if(confirm("¿Desconectar este navegador del agente en la nube? (después hay que volver a poner la clave)")) desconectarNube(); };
+  if($("lnkDesc")) $("lnkDesc").onclick=e=>{ e.preventDefault(); if(confirm("¿Cerrar la sesión del agente en este navegador? (para volver a usarlo vas a tener que poner la clave)")) cerrarSesionNube(); };
   if($("btnVista")) $("btnVista").onclick=()=>abrirVista();
   if(AUTO.cfg && AUTO.cfg.imprimir) $("pImp").checked=true;
   pintarSesiones(); revalidar(); refrescarEstado();
@@ -1471,109 +1506,209 @@ function cajaPregunta(tid, q){
   return c;
 }
 
-/* ---------- Ventana remota integrada: capturas + clics (pasa por Vercel y por cualquier red) ---------- */
-const VISTA = { tab:"", ancho:1280, alto:800, timer:null, ocupado:false, url:null, vueltas:0 };
+/* ---------- Ventana remota EN VIVO: transmisión de la pantalla + clic y teclado directos ---------- */
+// El agente manda una imagen nueva cada vez que cambia la pantalla del navegador del servidor
+// (GET /api/vista/stream, HTTP común: pasa por Vercel). Clics, teclas y texto van en orden por /api/vista/accion.
+const VISTA = { abierta:false, tab:"", ancho:1280, alto:800, ctl:null, latido:0, cola:[], enviando:false,
+                buf:"", tBuf:null, meta:null, tabs:[], tTabs:0, tVivo:null };
+
 function armarVista(){
   if($("vistaFondo")) return;
   const f=document.createElement("div"); f.id="vistaFondo"; f.className="vista-fondo";
   f.innerHTML=`
    <div class="vista" role="dialog" aria-label="Ventana remota">
-    <div class="vista-barra">
-      <b>🖥️ Ventana remota</b>
-      <select id="vTabs" title="Pestañas del navegador del servidor"></select>
-      <button class="btn sec sm" data-a="atras" title="Atrás">←</button>
-      <button class="btn sec sm" data-a="recargar" title="Recargar">↻</button>
-      <button class="btn sec sm" data-a="nueva">+ Pestaña</button>
-      <button class="btn sec sm" data-a="cerrar">Cerrar pestaña</button>
-      <input id="vUrl" type="text" placeholder="Ir a… (ej. docs.google.com)" spellcheck="false">
-      <button class="btn sec sm" id="vIr">Ir</button>
-      <button class="btn sm" id="vSalir">✕ Cerrar</button>
+    <div class="vista-arriba">
+      <div class="vista-tabs" id="vTabs"></div>
+      <button class="vbtn" id="vNueva" title="Abrir una pestaña nueva">＋</button>
+      <span class="vista-vivo" id="vVivo"><i></i><span>Conectando…</span></span>
+      <button class="vbtn" id="vSalir" title="Cerrar la ventana remota">✕</button>
     </div>
-    <div class="vista-pantalla"><img id="vImg" alt="Pantalla del navegador del servidor"><div id="vEstado" class="vista-estado">Cargando…</div></div>
-    <div class="vista-teclado">
-      <input id="vTexto" type="password" placeholder="Escribí acá (CUIL, mail, contraseña…) y tocá Escribir" autocomplete="off" spellcheck="false">
-      <label class="chk" style="margin:0"><input type="checkbox" id="vVer"> ver</label>
-      <button class="btn sm" id="vEscribir">Escribir</button>
-      <button class="btn sec sm" data-t="Enter">Enter ⏎</button>
-      <button class="btn sec sm" data-t="Tab">Tab ⇥</button>
-      <button class="btn sec sm" data-t="Backspace">⌫ Borrar</button>
-      <button class="btn sec sm" data-t="Escape">Esc</button>
-      <button class="btn sec sm" data-s="-450" title="Subir">▲</button>
-      <button class="btn sec sm" data-s="450" title="Bajar">▼</button>
+    <div class="vista-nav">
+      <button class="vbtn" data-a="atras" title="Atrás">←</button>
+      <button class="vbtn" data-a="recargar" title="Recargar la página">↻</button>
+      <input id="vUrl" type="text" spellcheck="false" autocomplete="off" placeholder="Escribí una dirección y apretá Enter (ej. docs.google.com)">
     </div>
-    <div class="muted vista-ayuda">Hacé clic sobre la imagen como si fuera la pantalla. Para escribir: clic en el campo, escribí en el cuadro de abajo y tocá «Escribir» (o Enter). La imagen se actualiza sola cada segundo.</div>
+    <div class="vista-pantalla" id="vPantalla" aria-label="Pantalla del navegador del servidor: hacé clic y escribí con tu teclado">
+      <canvas id="vCanvas" width="1280" height="700"></canvas>
+      <textarea id="vEntrada" class="vista-entrada" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Escribir en la pantalla remota"></textarea>
+      <div class="vista-cargando" id="vCargando"><div class="spin"></div> Conectando con la pantalla del servidor…</div>
+    </div>
+    <div class="vista-pie">
+      <span id="vTeclado">👆 Hacé clic en la pantalla y escribí con tu teclado</span>
+      <span>Ctrl+V pega · la rueda del mouse desplaza · <b>✕</b> cierra</span>
+    </div>
    </div>`;
   document.body.appendChild(f);
+
   $("vSalir").onclick=cerrarVista;
-  f.addEventListener("click", e=>{ if(e.target===f) cerrarVista(); });
-  $("vTabs").onchange=()=>{ VISTA.tab=$("vTabs").value; accionVista({tipo:"activar"}); };
-  f.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{
-    const a=b.dataset.a;
-    if(a==="cerrar" && !confirm("¿Cerrar esta pestaña del navegador del servidor?")) return;
-    accionVista(a==="nueva" ? {tipo:"nueva", url:$("vUrl").value.trim()} : {tipo:a});
+  f.addEventListener("mousedown", e=>{ if(e.target===f) cerrarVista(); });
+  $("vNueva").onclick=()=>{ encolar({tipo:"nueva"}); setTimeout(()=>$("vUrl").focus(), 150); };
+  f.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>encolar({tipo:b.dataset.a}));
+  const url=$("vUrl");
+  url.addEventListener("keydown", e=>{
+    if(e.key==="Enter"){ e.preventDefault(); const u=url.value.trim(); if(u){ encolar({tipo:"ir", url:u}); enfocarVista(); } }
+    else if(e.key==="Escape"){ url.value=(VISTA.meta&&VISTA.meta.url)||""; enfocarVista(); }
   });
-  $("vIr").onclick=()=>{ const u=$("vUrl").value.trim(); if(u) accionVista({tipo:"ir", url:u}); };
-  $("vUrl").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); $("vIr").click(); } });
-  $("vVer").onchange=()=>{ $("vTexto").type=$("vVer").checked?"text":"password"; };
-  const escribir=()=>{ const t=$("vTexto").value; if(!t) return; $("vTexto").value=""; accionVista({tipo:"texto", texto:t}); };
-  $("vEscribir").onclick=escribir;
-  $("vTexto").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); escribir(); } });
-  f.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>accionVista({tipo:"tecla", tecla:b.dataset.t}));
-  f.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>accionVista({tipo:"scroll", dy:+b.dataset.s, x:Math.round(VISTA.ancho/2), y:Math.round(VISTA.alto/2)}));
-  const img=$("vImg");
-  const punto=e=>{ const r=img.getBoundingClientRect(); return r.width ? {x:Math.round((e.clientX-r.left)/r.width*VISTA.ancho), y:Math.round((e.clientY-r.top)/r.height*VISTA.alto)} : null; };
-  img.addEventListener("click", e=>{ const p=punto(e); if(p) accionVista(Object.assign({tipo:"click"}, p)); });
-  let ultimaRueda=0;
-  img.addEventListener("wheel", e=>{
-    e.preventDefault(); const ahora=Date.now(); if(ahora-ultimaRueda<350) return; ultimaRueda=ahora;
-    const p=punto(e); if(p) accionVista(Object.assign({tipo:"scroll", dy:e.deltaY>0?450:-450}, p));
+
+  const pant=$("vPantalla"), cv=$("vCanvas");
+  const punto=e=>{ const r=cv.getBoundingClientRect(), pr=pant.getBoundingClientRect();
+    return { x:Math.round((e.clientX-r.left)/r.width*VISTA.ancho), y:Math.round((e.clientY-r.top)/r.height*VISTA.alto),
+             px:e.clientX-pr.left+pant.scrollLeft, py:e.clientY-pr.top+pant.scrollTop }; };
+  cv.addEventListener("mousedown", e=>{
+    if(e.button!==0) return;
+    e.preventDefault(); enfocarVista();
+    const p=punto(e); ondaClick(p.px, p.py); vaciarTexto(); encolar({tipo:"click", x:p.x, y:p.y});
+  });
+  let rueda=0, tRueda=null, ultPunto=null;
+  cv.addEventListener("wheel", e=>{
+    e.preventDefault(); rueda+=e.deltaY; ultPunto=punto(e); clearTimeout(tRueda);
+    tRueda=setTimeout(()=>{ const dy=Math.max(-1500, Math.min(1500, rueda)); rueda=0; if(dy) encolar({tipo:"scroll", dy, x:ultPunto.x, y:ultPunto.y}); }, 80);
   }, {passive:false});
+  const ent=$("vEntrada");
+  ent.addEventListener("focus", ()=>marcarTeclado(true));
+  ent.addEventListener("blur", ()=>{ vaciarTexto(); marcarTeclado(false); });
+  ent.addEventListener("input", e=>{
+    if(e.isComposing) return;                   // acentos/IME: esperar a que termine la composición
+    const t=ent.value; ent.value=""; if(!t) return;
+    VISTA.buf+=t.replace(/\r?\n/g, ""); clearTimeout(VISTA.tBuf); VISTA.tBuf=setTimeout(vaciarTexto, 40);
+  });
+  ent.addEventListener("compositionend", ()=>{ const t=ent.value; ent.value=""; if(t){ VISTA.buf+=t; clearTimeout(VISTA.tBuf); VISTA.tBuf=setTimeout(vaciarTexto, 40); } });
+  ent.addEventListener("keydown", e=>{
+    const esp={Enter:"Enter", Tab:e.shiftKey?"ShiftTab":"Tab", Backspace:"Backspace", Delete:"Delete", Escape:"Escape",
+               ArrowUp:"ArrowUp", ArrowDown:"ArrowDown", ArrowLeft:"ArrowLeft", ArrowRight:"ArrowRight",
+               Home:"Home", End:"End", PageUp:"PageUp", PageDown:"PageDown"};
+    if((e.ctrlKey||e.metaKey) && !e.altKey){
+      if(e.key.toLowerCase()==="a"){ e.preventDefault(); vaciarTexto(); encolar({tipo:"tecla", tecla:"SelectAll"}); }
+      return;                                   // Ctrl+V lo maneja «paste»; el resto queda en tu navegador
+    }
+    if(e.isComposing) return;
+    if(esp[e.key]){ e.preventDefault(); vaciarTexto(); encolar({tipo:"tecla", tecla:esp[e.key]}); return; }
+    // letras, números, @, ñ, acentos y Ctrl+V llegan por el evento «input» del campo invisible
+  });
 }
-async function abrirVista(){
+
+function abrirVista(){
   if(!AGENTE.on) return;
   armarVista();
   $("vistaFondo").style.display="flex"; document.body.style.overflow="hidden";
-  $("vEstado").textContent="Cargando…";
-  await cargarTabsVista();
-  refrescarVista();
-  clearInterval(VISTA.timer);
-  VISTA.timer=setInterval(()=>{ if(!document.hidden) refrescarVista(); }, 1000);
+  if(!VISTA.abierta){
+    VISTA.abierta=true; VISTA.latido=0; VISTA.meta=null;
+    $("vCargando").style.display="flex";
+    marcarVivo(); cargarTabs(true); transmitir();
+    clearInterval(VISTA.tVivo); VISTA.tVivo=setInterval(marcarVivo, 1500);
+  }
+  setTimeout(enfocarVista, 120);
 }
 function cerrarVista(){
+  vaciarTexto();
+  VISTA.abierta=false;
+  try{ if(VISTA.ctl) VISTA.ctl.abort(); }catch(e){}
+  clearInterval(VISTA.tVivo);
   const f=$("vistaFondo"); if(f) f.style.display="none";
   document.body.style.overflow="";
-  clearInterval(VISTA.timer); VISTA.timer=null;
 }
-async function cargarTabsVista(){
+
+// Transmisión: [4 bytes largo meta][4 bytes largo imagen][meta JSON][imagen JPEG]; si la imagen viene vacía es solo una señal de vida
+async function transmitir(){
+  let espera=300;
+  while(VISTA.abierta){
+    const ctl=new AbortController(); VISTA.ctl=ctl;
+    try{
+      const r=await fetch(AGENTE.base+"/api/vista/stream?id="+encodeURIComponent(VISTA.tab),
+                          { headers:{"X-Agente-Token":AGENTE.token}, cache:"no-store", signal:ctl.signal });
+      if(r.status===401){ sesionVencida(); return; }
+      if(!r.ok || !r.body) throw new Error("HTTP "+r.status);
+      espera=300;
+      const lector=r.body.getReader(); let buf=new Uint8Array(0);
+      for(;;){
+        const {value, done}=await lector.read(); if(done) break;
+        const n=new Uint8Array(buf.length+value.length); n.set(buf); n.set(value, buf.length); buf=n;
+        while(buf.length>=8){
+          const dv=new DataView(buf.buffer, buf.byteOffset, 8);
+          const lm=dv.getUint32(0), li=dv.getUint32(4);
+          if(buf.length<8+lm+li) break;
+          const meta=JSON.parse(new TextDecoder().decode(buf.subarray(8, 8+lm)));
+          const img=buf.slice(8+lm, 8+lm+li);
+          buf=buf.slice(8+lm+li);
+          VISTA.latido=Date.now(); marcarVivo();
+          if(li) await pintarCuadro(meta, img);
+        }
+      }
+    }catch(e){
+      if(!VISTA.abierta) return;
+      marcarVivo(); await sleep(espera); espera=Math.min(espera*2, 4000);
+    }
+  }
+}
+async function pintarCuadro(meta, img){
+  VISTA.ancho=meta.ancho||VISTA.ancho; VISTA.alto=meta.alto||VISTA.alto;
+  if(meta.id) VISTA.tab=meta.id;
   try{
-    const ts=await api("/api/vista/pestanias");
-    const sel=$("vTabs"); sel.innerHTML="";
-    ts.forEach(t=>{ const o=document.createElement("option"); o.value=t.id; o.textContent=(t.titulo||t.url).slice(0,60); o.title=t.url; sel.appendChild(o); });
-    if(!ts.some(t=>t.id===VISTA.tab)) VISTA.tab=(ts[0]||{}).id||"";
-    sel.value=VISTA.tab;
-  }catch(e){ $("vEstado").textContent="⚠️ "+e.message; }
+    const bmp=await createImageBitmap(new Blob([img], {type:meta.tipo||"image/jpeg"}));
+    const cv=$("vCanvas"); if(!cv) return;
+    if(cv.width!==bmp.width || cv.height!==bmp.height){ cv.width=bmp.width; cv.height=bmp.height; }
+    cv.getContext("2d").drawImage(bmp, 0, 0); if(bmp.close) bmp.close();
+  }catch(e){ return; }
+  $("vCargando").style.display="none";
+  if(document.activeElement!==$("vUrl")) $("vUrl").value=meta.url||"";
+  const cambio=!VISTA.meta || VISTA.meta.id!==meta.id || VISTA.meta.titulo!==meta.titulo || VISTA.meta.pestanias!==meta.pestanias;
+  VISTA.meta=meta;
+  if(cambio) cargarTabs();
 }
-async function refrescarVista(){
-  const f=$("vistaFondo");
-  if(VISTA.ocupado || !f || f.style.display==="none") return;
-  VISTA.ocupado=true;
+
+// Acciones en orden (el texto seguido se junta en un solo envío)
+function vaciarTexto(){ clearTimeout(VISTA.tBuf); if(!VISTA.buf) return; const t=VISTA.buf; VISTA.buf=""; encolar({tipo:"texto", texto:t}); }
+function encolar(d){
+  const ult=VISTA.cola[VISTA.cola.length-1];
+  if(d.tipo==="texto" && ult && ult.tipo==="texto") ult.texto+=d.texto;
+  else VISTA.cola.push(d);
+  bombear();
+}
+async function bombear(){
+  if(VISTA.enviando) return;
+  VISTA.enviando=true;
   try{
-    if(++VISTA.vueltas % 6 === 0) await cargarTabsVista();   // por si se abrieron o cerraron pestañas
-    const r=await fetch(AGENTE.base+"/api/vista/captura?q=55&id="+encodeURIComponent(VISTA.tab),{ headers:{"X-Agente-Token":AGENTE.token}, cache:"no-store" });
-    if(!r.ok){ const j=await r.json().catch(()=>({})); throw new Error(j.error||("Error "+r.status)); }
-    VISTA.ancho=+r.headers.get("X-Ancho")||VISTA.ancho; VISTA.alto=+r.headers.get("X-Alto")||VISTA.alto;
-    const u=URL.createObjectURL(await r.blob());
-    const viejo=VISTA.url; $("vImg").src=u; VISTA.url=u; if(viejo) setTimeout(()=>URL.revokeObjectURL(viejo), 3000);
-    $("vEstado").textContent="";
-  }catch(e){ $("vEstado").textContent="⚠️ "+e.message; }
-  finally{ VISTA.ocupado=false; }
+    while(VISTA.cola.length){
+      const d=VISTA.cola.shift();
+      try{
+        const r=await api("/api/vista/accion",{ method:"POST", body:JSON.stringify(Object.assign({id:VISTA.tab}, d)) });
+        if(r && r.id) VISTA.tab=r.id;
+        if(["nueva","cerrar","activar","ir","atras","recargar"].includes(d.tipo)) cargarTabs(true);
+      }catch(e){ if(AGENTE.on) toast("Ventana remota: "+e.message, "err"); }
+    }
+  }finally{ VISTA.enviando=false; }
 }
-async function accionVista(d){
-  $("vEstado").textContent="⏳";
-  try{ await api("/api/vista/accion",{ method:"POST", body:JSON.stringify(Object.assign({id:VISTA.tab}, d)) }); }
-  catch(e){ toast(e.message,"err"); }
-  if(["nueva","cerrar","ir","atras","recargar"].includes(d.tipo)) await cargarTabsVista();
-  setTimeout(refrescarVista, d.tipo==="click"?350:150);
+
+async function cargarTabs(forzar){
+  const ahora=Date.now(); if(!forzar && ahora-VISTA.tTabs<800) return; VISTA.tTabs=ahora;
+  let ts; try{ ts=await api("/api/vista/pestanias"); }catch(e){ return; }
+  VISTA.tabs=ts;
+  const cont=$("vTabs"); if(!cont) return; cont.innerHTML="";
+  ts.forEach(t=>{
+    const b=document.createElement("div"); b.className="vtab"+(t.id===VISTA.tab?" activa":""); b.title=t.url;
+    const s=document.createElement("span"); s.textContent=(t.titulo||t.url||"Pestaña").slice(0, 40); b.appendChild(s);
+    if(ts.length>1){
+      const x=document.createElement("button"); x.className="vtab-x"; x.textContent="×"; x.title="Cerrar esta pestaña";
+      x.onclick=ev=>{ ev.stopPropagation(); encolar({tipo:"cerrar", id:t.id}); }; b.appendChild(x);
+    }
+    b.onclick=()=>{ if(t.id!==VISTA.tab){ VISTA.tab=t.id; encolar({tipo:"activar"}); } enfocarVista(); };
+    cont.appendChild(b);
+  });
+}
+function marcarVivo(){
+  const el=$("vVivo"); if(!el) return;
+  const ok=VISTA.latido && Date.now()-VISTA.latido<4500;
+  el.className="vista-vivo"+(ok?" ok":""); el.lastChild.textContent=ok?"En vivo":"Conectando…";
+}
+function enfocarVista(){ const e=$("vEntrada"); if(e) e.focus({preventScroll:true}); }
+function marcarTeclado(on){
+  const p=$("vPantalla"), t=$("vTeclado"); if(!p||!t) return;
+  p.classList.toggle("foco", on);
+  t.textContent = on ? "⌨️ Teclado conectado: escribí directamente (también contraseñas)" : "👆 Hacé clic en la pantalla y escribí con tu teclado";
+}
+function ondaClick(x, y){
+  const o=document.createElement("div"); o.className="vista-onda"; o.style.left=x+"px"; o.style.top=y+"px";
+  $("vPantalla").appendChild(o); setTimeout(()=>o.remove(), 500);
 }
 // PDFs de los pasos cuando el agente está en la nube: se piden con el token en el encabezado
 document.addEventListener("click", async e=>{
@@ -1624,7 +1759,25 @@ function pintarCfgAgente(){
       <label class="lab">Correo de prueba</label><input type="text" id="agCorreo" value="${escapeHtml(c.correo_prueba||"")}">
       <div class="row"><button class="btn sm" id="agGuardar">Guardar ajustes</button></div>
       <p class="muted" style="margin-top:8px">Las carpetas de cada caso quedan en <code>${escapeHtml((AUTO.base||"NotificadorDGRDT")+"\\casos")}</code>.</p>
+      ${AGENTE.remoto?`<div class="nube" style="margin-top:12px">
+        <div class="tt">🔒 Cambiar la clave del agente en la nube</div>
+        <input type="password" id="agClaveAct" placeholder="Clave actual" autocomplete="current-password">
+        <input type="password" id="agClaveNue" placeholder="Clave nueva (mínimo 10 caracteres)" autocomplete="new-password">
+        <input type="password" id="agClaveRep" placeholder="Repetí la clave nueva" autocomplete="new-password">
+        <button class="btn sm" id="agClaveBtn">Cambiar clave</button>
+        <div class="muted" style="font-size:12px">Al cambiarla se cierran las sesiones abiertas en otras PC.</div>
+      </div>`:""}
     </details>`;
+  if($("agClaveBtn")) $("agClaveBtn").onclick=async()=>{
+    const act=$("agClaveAct").value, nue=$("agClaveNue").value, rep=$("agClaveRep").value;
+    if(nue.length<10){ toast("La clave nueva tiene que tener al menos 10 caracteres","err"); return; }
+    if(nue!==rep){ toast("Las dos claves nuevas no coinciden","err"); return; }
+    try{
+      await api("/api/remoto/clave",{method:"POST", body:JSON.stringify({actual:act, nueva:nue})});
+      $("agClaveAct").value=$("agClaveNue").value=$("agClaveRep").value="";
+      toast("Clave cambiada ✓ (las otras sesiones se cerraron)","ok");
+    }catch(e){ toast(e.message,"err"); }
+  };
   $("agGuardar").onclick=async()=>{
     try{
       AUTO.cfg=await api("/api/config",{method:"POST",body:JSON.stringify({
@@ -1640,14 +1793,16 @@ function pintarCfgAgente(){
 if(AGENTE.on) iniciarAgente();
 else {
   const nube=leerNube();
-  if(nube && nube.url && nube.token){
-    // agente en la nube guardado en este navegador: se reconecta solo
+  if(nube && nube.url && nube.token && (!nube.vence || nube.vence*1000 > Date.now())){
+    // sesión del agente en la nube guardada en este navegador y vigente: se reconecta sola
     fetch(nube.url+"/api/estado",{ headers:{"X-Agente-Token":nube.token}, cache:"no-store" })
       .then(r=>{
         if(r.ok){ usarNube(nube.url, nube.token); renderAuto(); }
-        else if(r.status===401){ try{ localStorage.setItem(NUBE_KEY, JSON.stringify({url:nube.url})); }catch(e){} }  // clave cambiada: pedirla de nuevo
+        else if(r.status===401) olvidarSesionNube();      // venció o se cerró: pedir la clave de nuevo
       })
       .catch(()=>{});
+  } else if(nube && nube.token){
+    olvidarSesionNube();                                 // sesión vencida
   } else {
     // si en este navegador ya se conectó alguna vez al agente de la PC (permiso dado), se reconecta solo
     let antes=false; try{ antes=localStorage.getItem("dgrdt_agente_ok")==="1"; }catch(e){}

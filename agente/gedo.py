@@ -267,10 +267,18 @@ def _descargar(page, numero, carpeta, t):
     return destino
 
 
+URL_EE = "https://eue-pr.apps.buenosaires.gob.ar/expedientes-web/"
+
+
 def mantener_sesion(ctx):
-    """Pedido liviano a GEDO para que no se cierre la sesión por inactividad (no toca la pestaña)."""
-    try:
-        r = ctx.request.get(URL_GEDO, timeout=20000)
-        return "gedo-web" in r.url and "identidad" not in r.url and "cas" not in r.url
-    except Exception:
-        return False
+    """Pedidos livianos a GEDO y a Expediente Electrónico (SADE) para que no se cierren las sesiones
+    por inactividad (no tocan las pestañas). Si la de SADE venció pero la de GCABA sigue viva,
+    el pedido la renueva solo. Devuelve True si las dos quedaron con sesión."""
+    ok = True
+    for url, marca in ((URL_GEDO, "gedo-web"), (URL_EE, "expedientes-web")):
+        try:
+            r = ctx.request.get(url, timeout=20000)
+            ok = ok and marca in r.url and "identidad" not in r.url and "cas-pr" not in r.url
+        except Exception:
+            ok = False
+    return ok
