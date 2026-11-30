@@ -16,9 +16,11 @@
 >
 > **☁️ Agente en la nube** (para usarlo desde una PC donde no se puede instalar nada, como la del trabajo): el agente
 > corre en un servidor gratis (Oracle Cloud «Always Free», Ubuntu) instalado con `servidor/instalar.sh`. En la web,
-> después de generar: **☁️ Conectar con el agente en la nube** → dirección (`https://…sslip.io`) + clave (una vez por
-> navegador). Para iniciar sesión en Outlook, GEDO, SADE y Google se usa **🖥️ Ventana remota** (la pantalla del servidor
-> en el navegador, protegida con la misma clave). La clave y las sesiones quedan solo en el servidor.
+> después de generar: **🔒 Entrar al agente en la nube** con la clave (la sesión dura la jornada, o 7 días con
+> «recordarme»; se puede cerrar y cambiar la clave en ⚙️ Ajustes del agente). Todo pasa por la misma web (Vercel reenvía
+> `/nube` al servidor), así funciona aunque la red de la oficina bloquee otras direcciones. Para entrar a Outlook, GEDO,
+> SADE y Google se usa **🖥️ Ventana remota**: la pantalla del navegador del servidor **en vivo**, con clic y teclado
+> directos. Las contraseñas de esas cuentas no las guarda el agente: las sesiones quedan en el navegador del servidor.
 >
 > **También desde la web publicada** (notificador-dgrdt.vercel.app): con el agente abierto en la PC, después de generar
 > aparece **🔌 Conectar con el agente de esta PC**. La primera vez el navegador pide permiso para acceder a apps del equipo
