@@ -140,12 +140,15 @@ def _paginas(ctx):
 
 
 def _pagina(ctx, tid):
+    """La pestaña pedida; si no se pide o ya no existe: la que se está mirando o la que está al frente."""
     ps = _paginas(ctx)
-    for t, pg in ps:
-        if t == tid:
-            return pg
+    for buscado in (tid, _ESTADO.get("tab"), _tab_activa()):
+        if buscado:
+            for t, pg in ps:
+                if t == buscado:
+                    return pg
     if ps:
-        return ps[-1][1]
+        return ps[0][1]
     return ctx.new_page()
 
 
