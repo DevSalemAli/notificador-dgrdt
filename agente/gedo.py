@@ -246,6 +246,41 @@ def _descargar(page, numero, carpeta, t):
     time.sleep(3)
     fila = page.locator("tr").filter(has_text=numero).first
     fila.wait_for(state="visible", timeout=30000)
+    return _descargar_fila(page, fila, numero, carpeta, t)
+
+
+def descargar_documento(page, numero, carpeta, t):
+    """Cualquier documento por su número (ej. el RE de la presentación): barra «Ingrese número SADE»
+    de GEDO → pestaña Consultas → fila del documento → Acciones «Descargar» → ▶. Devuelve la ruta."""
+    import navegador
+    page.goto(URL_GEDO, wait_until="domcontentloaded")
+    _esperar_sesion(page, t, timeout_s=1800)
+    navegador.pausa(page, 1.5)
+    numero = re.sub(r"-+", "-", numero.strip().upper())
+    caja = page.locator("input[placeholder*='número SADE']").first
+    caja.wait_for(state="visible", timeout=30000)
+    caja.fill(numero)
+    caja.press("Enter")
+    fin = time.time() + 45
+    fila = None
+    while time.time() < fin and fila is None:
+        navegador.pausa(page, 1)
+        filas = page.locator("tr").filter(has=page.locator("td", has_text=numero))
+        for i in range(filas.count()):
+            f = filas.nth(i)
+            if f.locator("input.z-combobox-input").count():      # la fila de resultados (con Acciones)
+                fila = f
+                break
+        msgs = _cerrar_mensajes(page, t)
+        if any(re.search(r"no (existe|se encontr)|sin resultados|no tiene permiso", m, re.I) for m in msgs):
+            raise RuntimeError(f"GEDO no encontró {numero}: {msgs[-1][:160]}")
+    if fila is None:
+        raise RuntimeError(f"GEDO no mostró {numero} en Consultas.")
+    fila.scroll_into_view_if_needed()
+    return _descargar_fila(page, fila, numero, carpeta, t)
+
+
+def _descargar_fila(page, fila, numero, carpeta, t):
     combo = fila.locator("input.z-combobox-input").first
     if combo.count() and "Descargar" not in (combo.input_value() or ""):
         combo.fill("Descargar")

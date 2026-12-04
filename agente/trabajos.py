@@ -534,7 +534,23 @@ def _ejecutar(t, pw_estado):
                 if sin_sade and not caso.get("expediente"):
                     raise RuntimeError("Falta el número de expediente para la referencia de TAD.")
                 import tad
-                res = tad.notificar(pw_estado["pagina"]("tad"), n, caso, cfg, t)
+
+                def _ok_envio(resumen, p=p):
+                    # antes de «Generar Notificación y enviar»: el formulario queda armado y confirmado en
+                    # GEDO, a la vista en la Ventana remota (se puede apagar en Ajustes: tad_confirmar)
+                    if not cfg.get("tad_confirmar", True):
+                        return True
+                    r = t.preguntar(p, "La notificación por TAD quedó armada en GEDO (" + resumen + "). Mirala en la "
+                                       "Ventana remota (destinatario, texto y documentos) y decime si la envío.", botones=[
+                        {"accion": "enviar", "texto": "📨 Enviar por TAD"},
+                        {"accion": "saltear", "texto": "No enviar (la termino a mano)"}])
+                    return r.get("accion") == "enviar"
+
+                res = tad.notificar(pw_estado["pagina"]("gedo"), n, caso, cfg, t, t.carpeta, confirmar_envio=_ok_envio)
+                if res.get("no_enviada"):
+                    t.set_paso(p, "omitido", "No se envió: quedó armada en GEDO → Notificaciones Electronicas "
+                                             "(podés terminarla a mano desde la Ventana remota)")
+                    continue
                 estado_tad[i] = res
                 if res.get("pdf"):
                     finales.append(res["pdf"])

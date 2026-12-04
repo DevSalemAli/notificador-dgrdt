@@ -21,6 +21,9 @@ DEFAULTS = {
     "pase_estado": "Tramitación",
     "pase_reparticion": "DGRDT",
     "pase_sector": "COLECTIVA",     # código del sector (se elige de la lista de la lupa)
+    # TAD (GEDO → Notificaciones Electronicas): frenar antes de «Generar Notificación y enviar» para mirar
+    # el formulario armado en la Ventana remota y confirmar desde la web
+    "tad_confirmar": True,
     # Impresión física (además del PDF)
     "imprimir": False,
     # Navegador de la ventana del notificador: auto (Chrome → Edge → Chromium propio), chrome, edge o chromium

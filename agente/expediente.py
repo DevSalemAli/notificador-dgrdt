@@ -144,9 +144,10 @@ def _esperar_sesion(page, t, timeout_s=1800):
             if otros_login - ahora:            # se inició sesión en otra pestaña → recargo esta
                 page.goto(URL_EE, wait_until="domcontentloaded")
                 ultima_url, desde = page.url, time.time()
-        elif (not ("eue-pr" in u and "expedientes-web" in u) and time.time() - desde > 12) or \
+        elif "oidc_callback" in u or (not ("eue-pr" in u and "expedientes-web" in u) and time.time() - desde > 12) or \
                 ("expedientes-web" in u and time.time() - desde > 40):
-            # quedó en otra página (error del login, en blanco…) o cargó sin la barra de búsqueda
+            # «400 Bad Request» del login (el formulario quedó abierto mucho tiempo), otra página
+            # (en blanco…) o cargó sin la barra de búsqueda: se vuelve a pedir el expediente
             page.goto(URL_EE, wait_until="domcontentloaded")
             ultima_url, desde = page.url, time.time()
         otros_login = ahora
