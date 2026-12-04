@@ -25,6 +25,44 @@ NUEVA_FECHA = {"cambio_fecha_con_presentacion", "cambio_fecha_sin_presentacion",
 
 COL = {"A": 0, "B": 1, "C": 2, "D": 3, "E": 4, "F": 5, "G": 6, "H": 7, "I": 8, "J": 9}
 BLOQUES_AUD = [10 + 4 * k for k in range(16)]   # K, O, S, … : Fecha Aud. | Virtual | PV | Fecha Notif.
+COL_ESTADO = 74      # BW «ESTADO R/AA/R/C»: desplegable estricto (Reserva, Acto Administrativo, Reabierto, Cierre)
+ESTADOS = {"RESERVA": "Reserva", "CIERRE": "Cierre"}
+
+
+def estado_acta(caso):
+    """«Reserva» o «Cierre» según lo que dice el acta (o el escenario, si la IA no lo indicó)."""
+    r = (caso.get("resultado_acta") or "").strip().upper()
+    if r in ESTADOS:
+        return ESTADOS[r]
+    esc = caso.get("escenario") or ""
+    return {"cierre_empresa_ausente": "Cierre", "reserva": "Reserva"}.get(esc, "")
+
+
+def ajustar_interno(caso, t):
+    """El texto del Word SIEMPRE empieza con «**[APERTURA ]EX SIGLA - EMPRESA**.» y, si el acta dice
+    CIERRE, no puede decir RESERVA (lo mismo que hace la web; acá por si se editó a mano)."""
+    t = (t or "").strip()
+    if not t:
+        return t
+    ex = (caso.get("expediente") or "").strip()
+    m_ex = re.search(r"EX-\d{4}-\d+", ex, re.I)
+    num_ex = m_ex.group(0).upper() if m_ex else ""
+    sigla = (caso.get("sigla") or caso.get("sindicato") or "").strip()
+    empresa = (caso.get("empresa") or "").strip()
+    partes = " - ".join(x for x in (sigla, empresa) if x)
+    if num_ex:
+        apertura = bool(re.match(r"^\**\s*APERTURA\b", t, re.I))
+        ident = ("APERTURA " if apertura else "") + ex + (" " + partes if partes else "")
+        m = re.match(r"^\*\*(.+?)\*\*\.?\s*", t)
+        if m and num_ex in m.group(1).upper():
+            falta = (sigla and _norm(sigla) not in _norm(m.group(1))) or (empresa and _norm(empresa) not in _norm(m.group(1)))
+            if falta:
+                t = f"**{ident}**. " + t[m.end():]
+        elif num_ex not in t.upper():
+            t = f"**{ident}**. " + re.sub(r"^\**\s*APERTURA\s*\**\.?\s*", "", t, flags=re.I)
+    if (caso.get("resultado_acta") or "").strip().upper() == "CIERRE":
+        t = re.sub(r"RESERVA(\s+POR\s+\d+\s+D[IÍ]AS)?", "CIERRE", t, flags=re.I)
+    return t
 
 
 # ----------------------------------------------------------------- utilidades
@@ -154,7 +192,10 @@ def agendar_planilla(ctx, url, datos, estado_mail, t):
     if not sheet_id:
         raise RuntimeError("El link de la planilla no es válido.")
     if esc not in APERTURAS and esc not in NUEVA_FECHA:
-        return "No corresponde agendar en la planilla para este escenario."
+        estado = estado_acta(caso)
+        if not estado:
+            return "No corresponde agendar en la planilla para este escenario."
+        return _marcar_estado(ctx, sheet_id, gid, caso, estado, t)
     fecha_aud = fecha_ddmmaaaa(caso.get("audiencia_fecha"))
     if not fecha_aud:
         raise RuntimeError("Falta la fecha de audiencia para agendar.")
@@ -227,6 +268,37 @@ def agendar_planilla(ctx, url, datos, estado_mail, t):
                 return res + f" · {fecha_aud}" + (" virtual" if virtual else "")
         time.sleep(2)
     raise RuntimeError("Escribí en la planilla pero no pude verificar la fecha cargada (revisala).")
+
+
+def _marcar_estado(ctx, sheet_id, gid, caso, valor, t):
+    """Actas de reserva o cierre: en la fila del expediente, columna BW («ESTADO R/AA/R/C»), elige el valor."""
+    filas = leer_csv(ctx, sheet_id, gid)
+    k_ex = clave_ex(caso.get("expediente"))
+    fila_ex = None
+    if k_ex:
+        for i, f in enumerate(filas):
+            if len(f) > 6 and clave_ex(f[6]) == k_ex:
+                fila_ex = i      # la última aparición
+    if fila_ex is None:
+        raise RuntimeError(f"No encontré el expediente en la planilla para marcarlo como «{valor}».")
+    col = letra(COL_ESTADO)
+    if len(filas[fila_ex]) > COL_ESTADO and filas[fila_ex][COL_ESTADO].strip().lower() == valor.lower():
+        return f"Fila {fila_ex + 1}: ya estaba en «{valor}» (columna {col})"
+    page = _pagina(ctx, f"/spreadsheets/d/{sheet_id}", f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit#gid={gid}", t)
+    _esperar_google(page, t)
+    page.locator("#t-name-box").wait_for(state="visible", timeout=60000)
+    time.sleep(1.5)
+    _ir_a(page, f"{col}{fila_ex + 1}")
+    page.keyboard.type(valor, delay=20)          # es un desplegable: escribir la opción exacta y Enter
+    time.sleep(0.8)
+    page.keyboard.press("Enter")
+    time.sleep(3)
+    for _ in range(5):
+        filas2 = leer_csv(ctx, sheet_id, gid)
+        if len(filas2) > fila_ex and len(filas2[fila_ex]) > COL_ESTADO and filas2[fila_ex][COL_ESTADO].strip().lower() == valor.lower():
+            return f"Fila {fila_ex + 1}: estado «{valor}» (columna {col})"
+        time.sleep(2)
+    raise RuntimeError(f"Escribí «{valor}» en la columna {col} (fila {fila_ex + 1}) pero no pude verificarlo: revisalo.")
 
 
 # ----------------------------------------------------------------- WORD DE SEGUIMIENTO
@@ -320,7 +392,7 @@ def _linea_vacia_sin_vineta(page):
 
 def agendar_seguimiento(ctx, url, datos, estado_mail, t, fecha=None):
     caso = datos.get("caso") or {}
-    marcado = (caso.get("texto_interno") or "").strip()
+    marcado = ajustar_interno(caso, caso.get("texto_interno"))     # EX + partes siempre; cierre ≠ reserva
     marcado = re.sub(r"\.\*\*\.", ".**", marcado)                       # "S.A.**." -> "S.A.**"
     if "**" not in marcado:                                             # sin marca: la identificación va en negrita
         m = re.match(r"^(APERTURA\s+)?(EX-[^.]*?-\s*-?\s*GCABA-[A-Z]+[^.]*?)(\.|\s)", marcado)

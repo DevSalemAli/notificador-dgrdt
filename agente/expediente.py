@@ -23,6 +23,19 @@ class NoExiste(Exception):
     """El número de expediente no existe en SADE (por ejemplo, mal escrito en el acta)."""
 
 
+class NoSePuedeAbrir(Exception):
+    """SADE no deja abrir el EX en Tramitación (asignado a otro usuario o a un grupo ajeno):
+    no se va a poder vincular ni hacer el pase hasta que se lo pasen al usuario."""
+
+
+RX_LOGIN = re.compile(r"identidad-gcaba|cas-pr|cas\.buenosaires", re.I)
+RX_ASIGNADA = re.compile(r"asignad|no se encuentra en su buz|adquir", re.I)
+
+
+def _es_login(u):
+    return bool(RX_LOGIN.search(u or ""))
+
+
 def partes(num):
     m = RX_NUM.match(num or "")
     if not m:
@@ -77,42 +90,67 @@ def _cerrar_avisos(page, t):
 
 
 def _ee_listo(pg):
-    """¿Esta pestaña muestra Expediente Electrónico con la sesión iniciada (barra de búsqueda)?"""
+    """¿Esta pestaña muestra Expediente Electrónico con la sesión iniciada (barra de búsqueda visible)?"""
     try:
         if pg.is_closed():
             return False
         u = pg.url or ""
-        return ("eue-pr" in u and "expedientes-web" in u and "login" not in u
-                and pg.locator("input[placeholder*='número SADE']").count() > 0)
+        if not ("eue-pr" in u and "expedientes-web" in u) or _es_login(u) or "login" in u:
+            return False
+        caja = pg.locator("input[placeholder*='número SADE']")
+        return caja.count() > 0 and caja.first.is_visible()
     except Exception:
         return False
 
 
-def _esperar_sesion(page, t, timeout_s=900):
-    """Espera a que SADE tenga la sesión iniciada y devuelve la pestaña lista para usar
-    (la misma, u otra pestaña del expediente si iniciaste sesión ahí)."""
+def _esperar_sesion(page, t, timeout_s=1800):
+    """Espera a que ESTA pestaña (recién cargada con URL_EE) tenga la sesión de SADE y la devuelve.
+    Si SADE pide iniciar sesión, trae el login al frente (así se ve en la Ventana remota) y espera;
+    si la sesión se inicia en otra pestaña, recarga esta. No usa otras pestañas del expediente:
+    pueden ser viejas (con la sesión vencida la página sigue mostrando la barra de búsqueda)."""
     import navegador
     avisado = False
+    otros_login = set()
+    ultima_url, desde = None, time.time()
     fin = time.time() + timeout_s
     while time.time() < fin:
+        if page.is_closed():
+            vivas = [p for p in page.context.pages if not p.is_closed()]
+            page = page.context.new_page() if not vivas else vivas[0].context.new_page()
+            page.goto(URL_EE, wait_until="domcontentloaded")
         if _ee_listo(page):
             if avisado:
                 navegador.fin_espera(t)
                 t.anotar("SADE: sesión iniciada, sigo.")
             return page
+        u = page.url or ""
+        if u != ultima_url:
+            ultima_url, desde = u, time.time()
+        ahora = set()
         for otra in list(page.context.pages):
-            if otra is not page and _ee_listo(otra):
-                otra.bring_to_front()
-                if avisado:
-                    navegador.fin_espera(t)
-                    t.anotar("SADE: sesión iniciada (en otra pestaña), sigo ahí.")
-                return otra
-        u = "" if page.is_closed() else (page.url or "")
-        if not avisado and any(d in u for d in ("identidad-gcaba", "cas-pr", "cas.buenosaires")):
-            navegador.avisar_espera(t, "✋ SADE pide iniciar sesión: hacelo en la ventana del notificador (espero).")
-            avisado = True
-        vivas = [p for p in page.context.pages if not p.is_closed()]
-        navegador.pausa(page if not page.is_closed() else (vivas[0] if vivas else None), 1.5)
+            try:
+                if otra is not page and not otra.is_closed() and _es_login(otra.url):
+                    ahora.add(id(otra))
+            except Exception:
+                pass
+        if _es_login(u):
+            if not avisado:
+                try:
+                    page.bring_to_front()
+                except Exception:
+                    pass
+                navegador.avisar_espera(t, "✋ SADE pide iniciar sesión: hacelo en la Ventana remota (espero).")
+                avisado = True
+            if otros_login - ahora:            # se inició sesión en otra pestaña → recargo esta
+                page.goto(URL_EE, wait_until="domcontentloaded")
+                ultima_url, desde = page.url, time.time()
+        elif (not ("eue-pr" in u and "expedientes-web" in u) and time.time() - desde > 12) or \
+                ("expedientes-web" in u and time.time() - desde > 40):
+            # quedó en otra página (error del login, en blanco…) o cargó sin la barra de búsqueda
+            page.goto(URL_EE, wait_until="domcontentloaded")
+            ultima_url, desde = page.url, time.time()
+        otros_login = ahora
+        navegador.pausa(page, 1.5)
     raise RuntimeError("SADE no inició sesión a tiempo.")
 
 
@@ -152,13 +190,45 @@ def verificar(page, expediente, t):
     return page
 
 
+def _leer_fila(fila):
+    """Columnas de la fila de resultados → {'Tarea/Estado': 'Iniciación', 'Usuario Anterior': 'JPEREZ', …}."""
+    try:
+        d = fila.evaluate(
+            r"""(tr) => {
+              const grid = tr.closest('.z-grid, .z-listbox');
+              const heads = grid ? [...grid.querySelectorAll('.z-column, .z-listheader')].map(h => (h.innerText || '').trim()) : [];
+              const cells = [...tr.querySelectorAll(':scope > td')].map(td => (td.innerText || '').trim().replace(/\s+/g, ' '));
+              return {heads, cells};
+            }""")
+        if d and len(d["heads"]) == len(d["cells"]):
+            return {h: c for h, c in zip(d["heads"], d["cells"]) if h}
+    except Exception:
+        pass
+    return {}
+
+
+def _motivo_no_abre(ex_txt, info, avisos):
+    estado = info.get("Tarea/Estado") or ""
+    previo = info.get("Usuario Anterior") or ""
+    m = f"SADE no me deja abrir {ex_txt} para vincular: está asignado a otro usuario o grupo"
+    if estado or previo:
+        m += " (" + ", ".join(x for x in (f"tarea «{estado}»" if estado else "",
+                                          f"usuario anterior {previo}" if previo else "") if x) + ")"
+    m += "."
+    if avisos:
+        m += " SADE dice: «" + re.sub(r"^\s*Error\s*", "", avisos[-1]).replace(" OK", "").strip()[:200] + "»."
+    return m
+
+
 def abrir_expediente(page, expediente, t):
-    """Busca el EX y abre su ventana de Tramitación (Tramitar, o Adquirir → Sí → Tramitar)."""
+    """Busca el EX y abre su ventana de Tramitación (Tramitar, o Adquirir → Sí → Tramitar).
+    Lanza NoExiste (número mal escrito) o NoSePuedeAbrir (lo tiene otro usuario o grupo)."""
+    import navegador
     tipo, anio, numero, rep = partes(expediente)
     ex_txt = f"EX-{anio}-{numero}"
     page.goto(URL_EE, wait_until="domcontentloaded")
     page = _esperar_sesion(page, t)
-    time.sleep(2)
+    navegador.pausa(page, 2)
     _buscar(page, expediente, t)     # NoExiste si el número está mal
     def fila_visible():
         fin = time.time() + 30
@@ -172,6 +242,8 @@ def abrir_expediente(page, expediente, t):
 
     fila_visible()
     time.sleep(3)   # la lista de resultados se vuelve a dibujar un instante después
+    info = _leer_fila(fila_visible())
+    vistas = set()
 
     def elegir(opcion):
         for _ in range(4):
@@ -180,15 +252,20 @@ def abrir_expediente(page, expediente, t):
             time.sleep(1.2)
             pop = page.locator(".z-combobox-popup.z-combobox-open")
             if pop.count():
+                vistas.update(x.strip() for x in pop.last.locator(".z-comboitem").all_inner_texts() if x.strip())
                 item = pop.last.locator(".z-comboitem").filter(has_text=re.compile(rf"^\s*{opcion}\s*$")).first
                 if item.count():
                     item.click()
                     time.sleep(3)
-                    return
+                    return True
+                page.keyboard.press("Escape")
             time.sleep(1.5)
-        raise RuntimeError(f"No pude elegir «{opcion}» en el expediente.")
+        return False
 
-    elegir("Tramitar")
+    if not elegir("Tramitar"):
+        raise NoSePuedeAbrir(_motivo_no_abre(ex_txt, info, []) + (
+            " Opciones que da SADE: " + ", ".join(sorted(vistas)) + "." if vistas else ""))
+    adquirido = False
     for _ in range(3):
         if _tramitacion(page, ex_txt).count() and _tramitacion(page, ex_txt).is_visible():
             t.anotar(f"SADE: expediente {ex_txt} abierto en Tramitación.")
@@ -199,17 +276,45 @@ def abrir_expediente(page, expediente, t):
             if any(b in ("Sí", "Si") for b in v["botones"]):
                 _click_js(page, v["titulo"], r"^(Sí|Si)$")
                 time.sleep(3)
-        if any(re.search(r"(adquir|no se encuentra en su buz|asignad)", a, re.I) for a in avisos):
-            elegir("Adquirir")
+        if any(RX_ASIGNADA.search(a) for a in avisos):
+            # en el buzón del grupo: «Adquirir» la toma. Si eso también falla, la tiene otro usuario.
+            if adquirido or not elegir("Adquirir"):
+                raise NoSePuedeAbrir(_motivo_no_abre(ex_txt, info, avisos))
+            adquirido = True
             for v in _ventanas(page):
                 if any(b in ("Sí", "Si") for b in v["botones"]):
                     _click_js(page, v["titulo"], r"^(Sí|Si)$")
                     time.sleep(3)
-            _cerrar_avisos(page, t)
+            avisos = _cerrar_avisos(page, t)
+            if any(re.search(r"^\s*Error\b|no se puede", a, re.I) for a in avisos):
+                raise NoSePuedeAbrir(_motivo_no_abre(ex_txt, info, avisos))
             if not _tramitacion(page, ex_txt).count():
                 elegir("Tramitar")
         time.sleep(2)
     raise RuntimeError(f"No pude abrir {ex_txt} en Tramitación.")
+
+
+def verificar_tramitable(page, expediente, t):
+    """Antes de notificar: el EX existe y SADE deja abrirlo en Tramitación (para vincular y hacer el pase
+    al final). Lo abre, lee sus documentos y lo vuelve a cerrar sin tocar nada.
+    Devuelve (pestaña, documentos del EX). Lanza NoExiste o NoSePuedeAbrir."""
+    import navegador
+    win = abrir_expediente(page, expediente, t)
+    page = win.page
+    docs = sorted(_documentos_en_ventana(win))
+    try:
+        x = win.locator(".z-window-close").first
+        if x.count() and x.is_visible():
+            x.click()
+            navegador.pausa(page, 1.5)
+            for v in _ventanas(page):                  # «¿Desea salir…?» → Sí
+                if any(b in ("Sí", "Si") for b in v["botones"]):
+                    _click_js(page, v["titulo"], r"^(Sí|Si)$")
+                    navegador.pausa(page, 1.5)
+    except Exception:
+        pass
+    page.goto(URL_EE, wait_until="domcontentloaded")    # vuelve al buzón (la ventana no queda abierta)
+    return page, docs
 
 
 def _documentos_en_ventana(win):

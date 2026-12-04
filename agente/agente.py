@@ -33,7 +33,7 @@ import trabajos    # noqa: E402
 from rutas import BASE, CASOS  # noqa: E402
 
 PUERTO = 8765
-VERSION = "1.5"
+VERSION = "1.6"
 
 
 def _token_persistente():

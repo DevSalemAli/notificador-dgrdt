@@ -33,10 +33,21 @@ def _esperar_sesion(page, t, timeout_s=900):
         if "oidc_callback" in u:   # "Bad Request" del inicio de sesión viejo: se reintenta solo
             page.goto(URL_GEDO, wait_until="domcontentloaded")
         elif ("identidad-gcaba" in u or "cas-pr" in u or "cas.buenosaires" in u) and not avisado:
-            navegador.avisar_espera(t, "✋ GEDO pide iniciar sesión: hacelo en la ventana del notificador (espero).")
+            try:
+                page.bring_to_front()      # así el login se ve en la Ventana remota
+            except Exception:
+                pass
+            navegador.avisar_espera(t, "✋ GEDO pide iniciar sesión: hacelo en la Ventana remota (espero).")
             avisado = True
         navegador.pausa(page, 1.5)   # no time.sleep: así page.url se actualiza
     raise RuntimeError("GEDO no inició sesión a tiempo.")
+
+
+def preparar_sesion(page, t):
+    """Antes de notificar: GEDO abierto con la sesión iniciada (si pide login, espera con ✋)."""
+    page.goto(URL_GEDO, wait_until="domcontentloaded")
+    _esperar_sesion(page, t, timeout_s=1800)
+    return page
 
 
 def _ventana(page, titulo):

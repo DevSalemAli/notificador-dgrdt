@@ -248,6 +248,19 @@ def _cambiar_expediente(t, caso, mails, nuevo):
     t.anotar(f"Expediente corregido a mano: {viejo} → {nuevo}")
 
 
+def _captura(pw_estado, t, p):
+    """Captura de pantalla de la última pestaña usada, adjunta al paso (para diagnosticar)."""
+    try:
+        pg = pw_estado.get("ultima")
+        if pg and not pg.is_closed():
+            shot = os.path.join(t.carpeta, f"error_{p['clave']}.png")
+            pg.screenshot(path=shot, full_page=False)
+            if shot not in p["archivos"]:
+                p["archivos"].append(shot)
+    except Exception:
+        pass
+
+
 def _ejecutar(t, pw_estado):
     """Corre todos los pasos de un trabajo. pw_estado = dict con la conexión de Playwright."""
     import outlook
@@ -312,12 +325,23 @@ def _ejecutar(t, pw_estado):
         t.set_paso(p, "corriendo")
         try:
             if tipo == "verificar_ex":
+                # ANTES de mandar nada: sesión de SADE, el EX existe y se puede abrir para vincular
+                # (si lo tiene otro usuario o grupo, avisar ahora y no después de notificar), y GEDO con sesión.
                 import expediente
+                fase = "sade"
+                det = ""
                 while True:
-                    page = pw_estado["pagina"]("expediente")
                     try:
-                        expediente.verificar(page, caso["expediente"], t)
-                        t.set_paso(p, "ok", f"{caso['expediente']} existe en SADE")
+                        if fase == "sade":
+                            page = pw_estado["pagina"]("expediente")
+                            page, docs = expediente.verificar_tramitable(page, caso["expediente"], t)
+                            t.resultado["documentos_ex"] = docs
+                            det = f"{caso['expediente']} existe y se puede abrir para vincular"
+                            fase = "gedo"
+                        if pasos_ok.get("gedo", True):
+                            gedo.preparar_sesion(pw_estado["pagina"]("gedo"), t)
+                            det += " · GEDO con sesión"
+                        t.set_paso(p, "ok", det)
                         break
                     except expediente.NoExiste:
                         nuevo = _pedir_expediente(t, p, caso, f"{caso['expediente']} no existe en SADE "
@@ -327,6 +351,38 @@ def _ejecutar(t, pw_estado):
                             t.set_paso(p, "omitido", "Seguís sin SADE: la vinculación y el pase quedan para hacer a mano.")
                             break
                         _cambiar_expediente(t, caso, mails, nuevo)
+                    except Cancelado:
+                        raise
+                    except Exception as e:
+                        no_abre = isinstance(e, expediente.NoSePuedeAbrir)
+                        if not no_abre:
+                            t.anotar(traceback.format_exc()[-1200:])
+                            _captura(pw_estado, t, p)
+                        if fase == "gedo":
+                            texto = f"GEDO no está listo ({str(e)[:200]}). Iniciá sesión en la Ventana remota y tocá «Reintentar»."
+                            saltear = "Seguir igual"
+                        elif no_abre:
+                            texto = f"{e} Pedí que te lo pasen (o tomalo vos) y tocá «Reintentar»."
+                            saltear = "Notificar igual (vinculo y paso a mano)"
+                        else:
+                            texto = f"No pude verificar el expediente en SADE: {str(e)[:220]}. Mirá la Ventana remota y reintentá."
+                            saltear = "Notificar igual (vinculo y paso a mano)"
+                        r = t.preguntar(p, texto + " Todavía no se envió nada.", botones=[
+                            {"accion": "reintentar", "texto": "🔄 Reintentar"},
+                            {"accion": "saltear", "texto": saltear},
+                            {"accion": "cancelar", "texto": "Cancelar (no enviar nada)"}])
+                        if r.get("accion") == "reintentar":
+                            continue
+                        if r.get("accion") == "cancelar":
+                            t.cancelar = True
+                            raise Cancelado("Cancelado antes de enviar" + (": el expediente lo tiene otro usuario o grupo" if no_abre else ""))
+                        if fase == "gedo":
+                            t.set_paso(p, "ok", det + " · GEDO sin verificar")
+                            break
+                        sin_sade = True
+                        t.set_paso(p, "omitido", ("El expediente lo tiene otro usuario o grupo" if no_abre else "No se pudo verificar en SADE")
+                                   + ": la vinculación y el pase quedan para hacer a mano.")
+                        break
             elif tipo == "mail":
                 n = mails[i]
                 adj = _resolver_adjuntos(n, rutas)
@@ -354,9 +410,22 @@ def _ejecutar(t, pw_estado):
                 if prueba:
                     t.set_paso(p, "omitido", "Modo prueba: en GEDO no se genera nada (referencia: " + (caso.get("ref_gedo") or "-") + ")")
                     continue
-                page = pw_estado["pagina"]("gedo")
                 ref = caso.get("ref_gedo") or ""
-                res = gedo.notificacion_fehaciente(page, ref, pdf_mail, t.carpeta, cfg, prueba, t)
+                while True:
+                    page = pw_estado["pagina"]("gedo")
+                    try:
+                        res = gedo.notificacion_fehaciente(page, ref, pdf_mail, t.carpeta, cfg, prueba, t)
+                        break
+                    except RuntimeError as e:
+                        if "no inició sesión" not in str(e):
+                            raise
+                        # la sesión venció en el medio: el mail ya salió, no hay que repetir todo
+                        r = t.preguntar(p, "GEDO pide iniciar sesión y nadie lo hizo. Iniciá sesión en la Ventana "
+                                           "remota y tocá «Reintentar» (el mail ya se envió).", botones=[
+                            {"accion": "reintentar", "texto": "🔄 Reintentar"},
+                            {"accion": "saltear", "texto": "La hago a mano en GEDO"}])
+                        if r.get("accion") != "reintentar":
+                            raise RuntimeError("GEDO sin sesión: la notificación fehaciente queda para hacer a mano.")
                 estado_mail[i].update(res)
                 if res.get("pdf"):
                     finales.append(res["pdf"])
@@ -391,6 +460,14 @@ def _ejecutar(t, pw_estado):
                         if not nuevo:
                             break
                         _cambiar_expediente(t, caso, [], nuevo)
+                    except expediente.NoSePuedeAbrir as e:
+                        # el mail y GEDO ya están hechos: no repetir todo, esperar a que se lo pasen
+                        r = t.preguntar(p, f"{e} Pedí que te lo pasen y tocá «Reintentar» (el mail y la "
+                                           "notificación en GEDO ya están hechos).", botones=[
+                            {"accion": "reintentar", "texto": "🔄 Reintentar"},
+                            {"accion": "saltear", "texto": "Lo vinculo a mano"}])
+                        if r.get("accion") != "reintentar":
+                            break
                 if hechos is None:
                     t.set_paso(p, "omitido", "A mano: vincular " + ", ".join(numeros))
                     continue
@@ -427,15 +504,7 @@ def _ejecutar(t, pw_estado):
         except Exception as e:
             t.set_paso(p, "error", str(e)[:400])
             t.anotar(traceback.format_exc()[-1500:])
-            # captura de pantalla para diagnosticar
-            try:
-                pg = pw_estado.get("ultima")
-                if pg:
-                    shot = os.path.join(t.carpeta, f"error_{p['clave']}.png")
-                    pg.screenshot(path=shot, full_page=False)
-                    p["archivos"].append(shot)
-            except Exception:
-                pass
+            _captura(pw_estado, t, p)     # captura de pantalla para diagnosticar
             # si falla el mail, no seguimos con lo que depende de él
             if tipo in ("mail", "pdf"):
                 continue

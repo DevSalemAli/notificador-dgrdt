@@ -403,7 +403,7 @@ Se adjunta [PV]
 
 Quedan ustedes debidamente notificados.
 
-7) reserva — Acta de audiencia donde comparecen ambas partes y se ordena la reserva del expediente, SIN fijar nueva fecha de audiencia. (Si el acta además fija nueva fecha, NO uses este: usá acta_firma_nueva_fecha.)
+7) reserva — Acta de audiencia donde comparecen ambas partes y se ordena la RESERVA o el CIERRE de las actuaciones, SIN fijar nueva fecha de audiencia. (Si el acta además fija nueva fecha, NO uses este: usá acta_firma_nueva_fecha.) OJO: el mail es el mismo, pero en resultado_acta y en el texto interno poné lo que DICE el acta: si dice cierre es CIERRE, si dice reserva es RESERVA.
 ASUNTO: [EX]. [SIGLA] - [EMPRESA]. NOTIFICA ACTA DE AUD. DEL [DD/M/AAAA del acta]
 CUERPO:
 Señores [NOMBRE SINDICATO] ([SIGLA]) y [EMPRESA]:
@@ -530,7 +530,8 @@ TEXTO INTERNO: usá el ítem 3 (presencial) o 4 (virtual) del CATÁLOGO DE TEXTO
 === CATÁLOGO DE TEXTOS INTERNOS (campo texto_interno) — COMPLETALO SIEMPRE ===
 Además de la notificación, generá SIEMPRE el texto interno: es lo que el empleado carga en el sistema interno (distinto del cuerpo del mail). Elegí UN ítem del catálogo según lo que pasó en el documento.
 REGLAS DE FORMATO:
-- La identificación inicial va en NEGRITA entre ** **: **APERTURA [EX] [SIGLA] - [EMPRESA]** en aperturas; **[EX] [SIGLA] - [EMPRESA]** en el resto.
+- SIEMPRE empieza con el número de expediente seguido de las partes, en NEGRITA entre ** **: **APERTURA [EX] [SIGLA] - [EMPRESA]** en aperturas; **[EX] [SIGLA] - [EMPRESA]** en el resto. Nunca lo omitas ni dejes una parte afuera.
+- Si el acta ordena el CIERRE, el texto dice CIERRE (nunca RESERVA); si ordena la RESERVA, dice RESERVA.
 - Fechas en formato corto D/M SIN año (ej: 23/6). Horas en formato HH:MM Hs (normalizá "10.30" → "10:30").
 - [QUIEN] = quién hizo la presentación: la SIGLA del sindicato, o la palabra EMPRESA.
 - No inventes datos: si falta fecha/hora, dejá «FALTA: ...».
@@ -553,6 +554,8 @@ REGLAS DE FORMATO:
 **[EX] [SIGLA] - [EMPRESA]**. PTCIÓN [SIGLA]. SE FIJÓ NVA. FECHA DE AUD. PARA EL [D/M], [HH:MM] Hs. SE GENERÓ PV. NOTIFICADO. VINCULADO. AGENDADO.
 9) ACTA: reserva SIN nueva fecha (comparecen ambas):
 **[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. RESERVA POR 10 DIAS. SE GENERÓ ACTA. VINCULADO.
+9b) ACTA: CIERRE SIN nueva fecha (comparecen ambas; el acta dice cierre):
+**[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. CIERRE. SE GENERÓ ACTA. VINCULADO.
 10) ACTA: guarda/reserva con EMPRESA AUSENTE:
 **[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. RESERVA. SE GENERÓ ACTA. VINCULADO.
 10b) ACTA: CIERRE con EMPRESA AUSENTE (acta a firmar solo al sindicato):
@@ -578,6 +581,7 @@ CONTACTOS CONOCIDOS (emails que la DGRDT ya tiene; usalos cuando una parte no tr
 - link_meet: link de Google Meet copiado EXACTO del documento si es virtual; si no, "".
 - audiencia_anterior_fecha / audiencia_anterior_hora: solo en cambios de fecha (la audiencia que se deja sin efecto), mismos formatos.
 - fecha_presentacion: fecha de la presentación de parte (la del RE/IF de la presentación, ej. "Buenos Aires, Viernes 20 de Noviembre de 2026" → "20/11/2026"), formato DD/MM/AAAA. "" si no hay presentación.
+- resultado_acta: en actas de audiencia, "RESERVA" si el acta ordena la reserva de las actuaciones y "CIERRE" si ordena el cierre (o archivo); "" en cualquier otro caso. Copialo de lo que DICE el acta.
 - motivo: UNO de estos valores exactos según el objeto del reclamo: SALARIALES, ART 223 BIS, CONDICIONES LABORALES, PREMIOS, OTROS, SIN ESPECIFICAR, SOSTENIMIENTO DE TRABAJO, APLICACION DE CCT, CERTIF LIBRE CONFLICT COLEC. Si no está claro, "SIN ESPECIFICAR".
 - Los números de documento escribilos SIEMPRE completos y sin espacios (EX-AAAA-NNNNNNNN-GCABA-DGRDT; si el documento dice "EX-2026-49118422- -GCABA-DGRDT", escribí "EX-2026-49118422-GCABA-DGRDT").
 
@@ -614,15 +618,16 @@ const SCHEMA = {
     audiencia_anterior_hora:{type:"STRING"},
     fecha_presentacion:{type:"STRING"},
     motivo:{type:"STRING"},
+    resultado_acta:{type:"STRING"},
     notas:{type:"STRING"}
   },
   // Todos obligatorios ("" si no aplica): sin esto, la IA a veces omite datos que usan GEDO, el pase y la agenda.
   // Orden: primero extrae los datos del documento y recién después redacta el mail con esos datos.
   required:["expediente","sindicato","sigla","empresa","tipo_documento","documento_notificado","presentacion","fecha_presentacion",
-    "escenario","audiencia_fecha","audiencia_hora","modalidad","link_meet","audiencia_anterior_fecha","audiencia_anterior_hora","motivo",
+    "escenario","resultado_acta","audiencia_fecha","audiencia_hora","modalidad","link_meet","audiencia_anterior_fecha","audiencia_anterior_hora","motivo",
     "notificaciones","texto_interno","notas"],
   propertyOrdering:["expediente","sindicato","sigla","empresa","tipo_documento","documento_notificado","presentacion","fecha_presentacion",
-    "escenario","audiencia_fecha","audiencia_hora","modalidad","link_meet","audiencia_anterior_fecha","audiencia_anterior_hora","motivo",
+    "escenario","resultado_acta","audiencia_fecha","audiencia_hora","modalidad","link_meet","audiencia_anterior_fecha","audiencia_anterior_hora","motivo",
     "notificaciones","texto_interno","notas"]
 };
 
@@ -711,8 +716,14 @@ async function textoPdf(file){
   const doc=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
   let out="";
   for(let i=1;i<=Math.min(doc.numPages,40);i++){
-    const tc=await (await doc.getPage(i)).getTextContent();
+    const pag=await doc.getPage(i);
+    const tc=await pag.getTextContent();
     out+=tc.items.map(it=>it.str).join(" ")+"\n";
+    // los hipervínculos (ej. el link de Meet detrás de una palabra) no salen en el texto: se agregan aparte
+    try{
+      const links=(await pag.getAnnotations()).map(a=>a.url||a.unsafeUrl).filter(Boolean);
+      if(links.length) out+=links.join("\n")+"\n";
+    }catch(e){}
   }
   return out;
 }
@@ -799,7 +810,13 @@ function validar(){
       const raros=dest.filter(e=>!docsN.includes(e) && !CONTACTOS.has(e));
       if(raros.length) add("aviso","Estos emails no aparecen en los PDF"+quien+": "+raros.join(", ")+" — confirmá que sean correctos.");
       numerosEn(asunto+"\n"+cuerpo).forEach(num=>{ if(!docsNums.has(num) && !docsCompact.includes(num)) add("aviso","El número "+num+" no aparece en los PDF"+quien+"."); });
-      (cuerpo.match(/https?:\/\/meet\.google\.com\/[a-z0-9-]+/gi)||[]).forEach(l=>{ if(!docsN.includes(_norm(l).replace(/^https?:\/\//,""))) add("error","El link de Meet "+l+" no aparece en los PDF"+quien+"."); });
+      // link de Meet: se busca sin espacios ni cortes de línea (en el PDF puede quedar partido en dos renglones).
+      // Es un AVISO (no frena): el link pudo haberse corregido a mano o venir de un hipervínculo.
+      const docsSinEsp=docsN.replace(/\s+/g,"");
+      (cuerpo.match(/https?:\/\/meet\.google\.com\/[a-z0-9-]+/gi)||[]).forEach(l=>{
+        const clave=_norm(l).replace(/^https?:\/\//,"").replace(/\s+/g,"");
+        if(!docsSinEsp.includes(clave)) add("aviso","El link de Meet "+l+" no aparece en los PDF"+quien+" — revisá que sea el correcto.");
+      });
       const fechas=[...cuerpo.matchAll(/(\d{1,2})\s+de\s+([a-záéíóú]+)\s+de\s+(\d{4})/gi)];
       fechas.forEach(m=>{ const f=parseInt(m[1],10)+" de "+_norm(m[2])+" de "+m[3]; const f0=String(parseInt(m[1],10)).padStart(2,"0")+" de "+_norm(m[2])+" de "+m[3];
         if(!docsN.includes(f) && !docsN.includes(f0)) add("aviso","La fecha «"+m[0]+"» no aparece así en los PDF"+quien+"."); });
@@ -1043,6 +1060,30 @@ async function enviarCorreccion(){
 $("btnChat").onclick=enviarCorreccion;
 $("chatMsg").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); enviarCorreccion(); } });
 
+// Texto interno: SIEMPRE empieza con «**[APERTURA ]EX SIGLA - EMPRESA**.» (número de expediente seguido de las
+// partes) y, si el acta dice CIERRE, no puede decir RESERVA.
+function ajustarInterno(out){
+  let t=String(out.texto_interno||"").trim();
+  if(!t) return t;
+  const ex=String(out.expediente||"").trim();
+  const numEx=(ex.match(/EX-\d{4}-\d+/i)||[""])[0].toUpperCase();
+  const sigla=String(out.sigla||out.sindicato||"").trim(), empresa=String(out.empresa||"").trim();
+  const partes=[sigla, empresa].filter(Boolean).join(" - ");
+  if(numEx){
+    const apertura=/^\**\s*APERTURA\b/i.test(t);
+    const ident=(apertura?"APERTURA ":"")+ex+(partes?" "+partes:"");
+    const m=t.match(/^\*\*(.+?)\*\*\.?\s*/);                      // identificación en negrita al principio
+    if(m && m[1].toUpperCase().includes(numEx)){
+      const falta=(sigla && !_norm(m[1]).includes(_norm(sigla))) || (empresa && !_norm(m[1]).includes(_norm(empresa)));
+      if(falta) t="**"+ident+"**. "+t.slice(m[0].length);       // le faltaba alguna de las partes
+    } else if(!t.toUpperCase().includes(numEx)){
+      t="**"+ident+"**. "+t.replace(/^\**\s*APERTURA\s*\**\.?\s*/i,"");   // no tenía el expediente
+    }
+  }
+  if(String(out.resultado_acta||"").toUpperCase()==="CIERRE") t=t.replace(/RESERVA(\s+POR\s+\d+\s+D[IÍ]AS)?/gi, "CIERRE");
+  return t;
+}
+
 function render(out){
   LAST_OUT = out;
   $("pillEsc").textContent = ESC_LABEL[out.escenario] || out.escenario || "Notificación";
@@ -1065,8 +1106,9 @@ function render(out){
   const multi = notifs.length>1;
   notifs.forEach((n,i)=> cont.appendChild(buildNotifBlock(n,i,multi,out.expediente)));
 
-  // texto interno (solo aperturas)
+  // texto interno (va al Word de seguimiento)
   const iw=$("internoWrap"); iw.innerHTML="";
+  out.texto_interno=ajustarInterno(out);
   const ti=(out.texto_interno||"").trim();
   if(ti){
     const lbl=document.createElement("label"); lbl.className="lab"; lbl.textContent="📋 Texto interno"; iw.appendChild(lbl);
@@ -1409,7 +1451,7 @@ async function armarTrabajo(){
     documento_notificado:o.documento_notificado||"", presentacion:o.presentacion||"",
     audiencia_fecha:o.audiencia_fecha||"", audiencia_hora:o.audiencia_hora||"", modalidad:o.modalidad||"", link_meet:o.link_meet||"",
     audiencia_anterior_fecha:o.audiencia_anterior_fecha||"", audiencia_anterior_hora:o.audiencia_anterior_hora||"",
-    fecha_presentacion:o.fecha_presentacion||"", motivo:o.motivo||"", notas:o.notas||"" };
+    fecha_presentacion:o.fecha_presentacion||"", motivo:o.motivo||"", resultado_acta:o.resultado_acta||"", notas:o.notas||"" };
   const notificaciones=UI.notifs.map(u=> u.esTAD
     ? { via:"TAD", para:u.n.para||"", cuit:u.n.cuit||"", documentos_a_vincular:u.n.documentos_a_vincular||"", cuerpo:u.tad.value }
     : { via:"Email", para:u.n.para||"", destinatarios:parseEmails(u.dest.value), asunto:u.asunto.value.trim(), cuerpo:u.cuerpo.value, adjuntos:[...u.adjSel] });
@@ -1455,6 +1497,7 @@ async function lanzarAuto(){
 }
 
 const ICO={pendiente:"○", corriendo:'<div class="spin sm"></div>', ok:"✅", error:"❌", omitido:"⏭️", esperando:"✋"};
+const VISTA_AUTO=new Set();   // pasos que ya abrieron solos la Ventana remota (para no insistir si la cerrás)
 function pintarPasos(t){
   const box=$("pasosBox"); if(!box) return;
   // se redibuja solo si algo cambió (si no, se borraría lo que estás escribiendo en una pregunta)
@@ -1469,6 +1512,13 @@ function pintarPasos(t){
       : `<a href="${urlArchivo(a)}" target="_blank" rel="noopener">📄 ${escapeHtml(a.split(/[\\/]/).pop())}</a>`).join(" · ");
     d.innerHTML=`<div class="ico">${ICO[p.estado]||"○"}</div><div><div class="tt">${escapeHtml(p.titulo)}</div>${p.detalle?`<div class="dd">${escapeHtml(p.detalle)}</div>`:""}${links?`<div class="dd">${links}</div>`:""}</div>`;
     if(t.pregunta && t.pregunta.paso===p.clave) d.lastElementChild.appendChild(cajaPregunta(t.id, t.pregunta));
+    // el agente espera que inicies sesión (SADE/GEDO/Outlook): botón a la Ventana remota, y se abre sola una vez
+    if(p.estado==="esperando" && AGENTE.remoto && /iniciar sesi[oó]n|ventana remota/i.test((p.detalle||"")+" "+((t.pregunta&&t.pregunta.paso===p.clave&&t.pregunta.texto)||""))){
+      const b=document.createElement("button"); b.className="btn sm"; b.style.marginTop="6px"; b.textContent="🖥️ Abrir la Ventana remota";
+      b.onclick=()=>abrirVista(); d.lastElementChild.appendChild(b);
+      const k=t.id+":"+p.clave+":"+(p.detalle||"").slice(0,20);
+      if(!VISTA_AUTO.has(k)){ VISTA_AUTO.add(k); setTimeout(abrirVista, 300); }
+    }
     box.appendChild(d);
   });
   if(["ok","con_errores","error","cancelado"].includes(t.estado)){
