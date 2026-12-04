@@ -30,6 +30,12 @@
   header.top .wrap{max-width:1680px;margin:0 auto;padding:0 16px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
   header.top h1{font-size:17px;margin:0;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
   header.top .sub{font-size:12px;opacity:.9}
+  header.top .hbtn{margin-left:auto;align-self:center;background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.38);
+    border-radius:999px;padding:5px 13px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+  header.top .hbtn:hover{background:rgba(255,255,255,.26)}
+  .mfondo{position:fixed;inset:0;background:rgba(5,8,14,.74);display:flex;align-items:center;justify-content:center;z-index:1100;padding:16px}
+  .mcaja{background:var(--surface);border:1px solid var(--border-strong);border-radius:var(--r-lg);padding:16px;width:100%;max-width:380px;box-shadow:var(--sombra-md)}
+  .mcaja h3{margin:0 0 10px;font-size:15px}
   main.grid{flex:1 1 auto;min-height:0;width:100%;max-width:1680px;margin:0 auto;padding:12px 14px;display:grid;grid-template-columns:300px minmax(0,1fr) 360px;gap:12px;overflow:hidden}
   .col{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:14px;overflow:auto;min-height:0}
   .col-main{display:flex;flex-direction:column}
@@ -213,6 +219,7 @@
   <div class="wrap">
     <h1>📨 Notificador DGRDT</h1>
     <div class="sub">Subí la Providencia (PV) y la presentación (RE) — la IA arma la notificación lista para Outlook.</div>
+    <button class="hbtn" id="btnVentanaTop" style="display:none" title="Ver y usar el navegador del agente (para iniciar sesión en SADE, GEDO, Outlook o Google)">🖥️ Ventana remota</button>
   </div>
 </header>
 
@@ -1841,12 +1848,46 @@ function pintarCfgAgente(){
     }catch(e){ toast(e.message,"err"); }
   };
 }
+/* ---------- Ventana remota desde el encabezado (sin tener que generar una notificación antes) ---------- */
+function botonVentana(){
+  if(AGENTE.on && AGENTE.remoto){ abrirVista(); return; }
+  if(AGENTE.on){   // agente de esta PC: su ventana de Chrome está en esta misma PC
+    api("/api/navegador",{method:"POST",body:"{}"}).then(()=>toast("Abrí la ventana «Notificador DGRDT» de esta PC","ok")).catch(e=>toast(e.message,"err"));
+    return;
+  }
+  pedirClaveNube(()=>abrirVista());
+}
+function pedirClaveNube(luego){
+  if($("mClave")) return;
+  const f=document.createElement("div"); f.className="mfondo"; f.id="mClave";
+  f.innerHTML=`<div class="mcaja nube" role="dialog" aria-label="Entrar al agente">
+      <h3>🔒 Entrar al agente en la nube</h3>
+      <input type="password" id="mcClave" placeholder="Clave del agente" autocomplete="current-password">
+      <label class="chk" style="margin:0"><input type="checkbox" id="mcRec"> Recordarme en esta PC (7 días; si no, hasta el fin del día)</label>
+      <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn go" id="mcEntrar">☁️ Entrar y abrir la ventana</button><button class="btn sec" id="mcCerrar">Cancelar</button></div>
+      <div class="muted" id="mcMsg" style="font-size:12px"></div></div>`;
+  document.body.appendChild(f);
+  const cerrar=()=>f.remove();
+  const entrar=async()=>{
+    const b=$("mcEntrar"); b.disabled=true; b.textContent="⏳ Entrando…"; $("mcMsg").textContent="";
+    const r=await conectarNube((leerNube()||{}).url||"", $("mcClave").value, $("mcRec").checked);
+    if(r.ok){ cerrar(); toast("Sesión iniciada en el agente ✓","ok"); renderAuto(); if(luego) luego(); return; }
+    b.disabled=false; b.textContent="☁️ Entrar y abrir la ventana"; $("mcMsg").textContent=r.error;
+  };
+  $("mcEntrar").onclick=entrar; $("mcCerrar").onclick=cerrar;
+  f.addEventListener("click", e=>{ if(e.target===f) cerrar(); });
+  $("mcClave").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); entrar(); } if(e.key==="Escape") cerrar(); });
+  setTimeout(()=>$("mcClave").focus(), 60);
+}
+if(location.protocol==="https:" || AGENTE.on){ const b=$("btnVentanaTop"); b.style.display=""; b.onclick=botonVentana; }
+
+let _nubeLista=Promise.resolve();
 if(AGENTE.on) iniciarAgente();
 else {
   const nube=leerNube();
   if(nube && nube.url && nube.token && (!nube.vence || nube.vence*1000 > Date.now())){
     // sesión del agente en la nube guardada en este navegador y vigente: se reconecta sola
-    fetch(nube.url+"/api/estado",{ headers:{"X-Agente-Token":nube.token}, cache:"no-store" })
+    _nubeLista=fetch(nube.url+"/api/estado",{ headers:{"X-Agente-Token":nube.token}, cache:"no-store" })
       .then(r=>{
         if(r.ok){ usarNube(nube.url, nube.token); renderAuto(); }
         else if(r.status===401) olvidarSesionNube();      // venció o se cerró: pedir la clave de nuevo
@@ -1860,6 +1901,8 @@ else {
     if(antes) conectarAgente(4000).then(ok=>{ if(ok) renderAuto(); });
   }
 }
+
+if(/^#ventana/i.test(location.hash)) _nubeLista.then(()=>setTimeout(botonVentana, 200));
 
 /* ---------- Historial (se guarda en este navegador) ---------- */
 function getHist(){ try{ return JSON.parse(localStorage.getItem("dgrdt_history")||"[]"); }catch(e){ return []; } }
