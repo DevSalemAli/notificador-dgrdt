@@ -255,8 +255,11 @@ def _trabajo_anterior(caso, mails, tads, horas=36):
     ex = (caso.get("expediente") or "").strip()
     if not ex or not os.path.isdir(CASOS):
         return None
-    asuntos = [(n.get("asunto") or "").strip() for n in mails if (n.get("asunto") or "").strip()]
-    doc = (caso.get("documento_notificado") or "").strip()
+    # el asunto lo reescribe la IA (puede cambiar un punto o un espacio): se compara sin puntuación,
+    # y también vale el mismo documento notificado (la misma PV / el mismo IF del acta)
+    plano = lambda x: re.sub(r"[^a-z0-9]", "", str(x or "").lower())
+    asuntos = {plano(n.get("asunto")) for n in mails if plano(n.get("asunto"))}
+    doc = (caso.get("documento_notificado") or "").strip().upper()
     limite = time.time() - horas * 3600
     mejor = None
     for d in os.listdir(CASOS):
@@ -273,7 +276,8 @@ def _trabajo_anterior(caso, mails, tads, horas=36):
         log = "\n".join(r.get("log") or [])
         if (c.get("expediente") or "").strip() != ex or "MODO PRUEBA" in log:
             continue
-        mismo = any(("Mail enviado: " + a) in log for a in asuntos) if asuntos else (bool(doc) and c.get("documento_notificado") == doc)
+        enviados = {plano(m.group(1)) for m in re.finditer(r"Mail enviado: (.+)", log)}
+        mismo = bool(asuntos & enviados) or (bool(doc) and (c.get("documento_notificado") or "").strip().upper() == doc)
         if not mismo:
             continue
         hechos = {p["clave"]: p for p in (r.get("pasos") or []) if p.get("estado") == "ok"}
@@ -388,7 +392,8 @@ def _ejecutar(t, pw_estado):
     if previo:
         claves = {pp["clave"] for _, _, pp in plan}
         hechos = {k: v for k, v in previo["hechos"].items() if k in claves and k != "verificar_ex"}
-        if hechos:
+        # solo si lo ya hecho incluye un ENVÍO de este mismo trabajo (mail / GEDO / TAD)
+        if any(k.startswith(("mail", "gedo", "tad")) for k in hechos):
             lista = "; ".join(v["titulo"] + (f" ({v['detalle'][:70]})" if v.get("detalle") else "") for v in hechos.values())
             r = t.preguntar(p_arch, f"Este caso ya se trabajó el {previo['cuando']} y quedó hecho: {lista}. "
                                     "¿Sigo solo con lo que faltó? (así no se manda dos veces el mismo mail)", botones=[
