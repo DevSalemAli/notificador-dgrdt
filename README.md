@@ -13,14 +13,31 @@
 > **Antes de enviar**, el agente busca el EX en SADE. Si SADE responde «El número SADE no existe» (por ejemplo, porque el
 > acta lo trae mal escrito), el paso queda en ✋ y la web pide el número correcto: se corrige en el mail, la agenda y SADE,
 > y la notificación sigue sola. También se puede elegir «Seguir sin SADE» y hacer la vinculación y el pase a mano.
+> Además prueba **abrir el EX en Tramitación** (Tramitar, o «Adquirir» si está en el Buzón Grupal) y que GEDO tenga sesión:
+> si el expediente lo tiene **otro usuario o grupo**, frena ANTES de mandar nada (🔄 Reintentar cuando te lo pasen /
+> notificar igual y vincular a mano / cancelar).
+>
+> **📥 Traer el RE**: si la PV menciona una presentación (RE) que no subiste, la web lo avisa y el agente la busca en GEDO
+> (barra «Ingrese número SADE» → Consultas → Descargar), la suma a los PDF y la IA vuelve a leer todo (emails, CUIT…) para
+> que lo revises antes de notificar. Los PDF de la lista se abren con un clic.
+>
+> **🏛️ TAD**: si la notificación a la empresa va por TAD, el agente usa GEDO → Notificaciones Electronicas → Nueva
+> Notificación Variable: destinatario por CUIT, Referencia = EX, el texto de la app, el RE y la PV como documentos SADE,
+> «Confirmar» y **frena** para que revises el formulario en la Ventana remota; con «📨 Enviar por TAD» genera y envía,
+> descarga la notificación y la vincula al EX junto con lo demás.
+>
+> **Retomar**: si repetís un caso que ya se trabajó (mismo EX y mismo asunto o documento, últimas 36 h), pregunta
+> «¿Sigo solo con lo que faltó?» para no mandar dos veces el mismo mail ni duplicar la agenda.
 >
 > **☁️ Agente en la nube** (para usarlo desde una PC donde no se puede instalar nada, como la del trabajo): el agente
 > corre en un servidor gratis (Oracle Cloud «Always Free», Ubuntu) instalado con `servidor/instalar.sh`. En la web,
 > después de generar: **🔒 Entrar al agente en la nube** con la clave (la sesión dura la jornada, o 7 días con
 > «recordarme»; se puede cerrar y cambiar la clave en ⚙️ Ajustes del agente). Todo pasa por la misma web (Vercel reenvía
 > `/nube` al servidor), así funciona aunque la red de la oficina bloquee otras direcciones. Para entrar a Outlook, GEDO,
-> SADE y Google se usa **🖥️ Ventana remota**: la pantalla del navegador del servidor **en vivo**, con clic y teclado
-> directos. Las contraseñas de esas cuentas no las guarda el agente: las sesiones quedan en el navegador del servidor.
+> SADE y Google se usa **🖥️ Ventana remota** (botón fijo arriba a la derecha, o directo con
+> `notificador-dgrdt.vercel.app/#ventana`): la pantalla del navegador del servidor **en vivo**, con clic y teclado
+> directos; se abre sola cuando el agente espera que inicies sesión. Las contraseñas de esas cuentas no las guarda el
+> agente: las sesiones quedan en el navegador del servidor. SADE pide dos pasos: Buenos Aires Ciudad y después SADE.
 >
 > **También desde la web publicada** (notificador-dgrdt.vercel.app): con el agente abierto en la PC, después de generar
 > aparece **🔌 Conectar con el agente de esta PC**. La primera vez el navegador pide permiso para acceder a apps del equipo

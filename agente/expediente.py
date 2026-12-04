@@ -221,7 +221,7 @@ def _motivo_no_abre(ex_txt, info, avisos):
     return m
 
 
-def abrir_expediente(page, expediente, t):
+def abrir_expediente(page, expediente, t, info=None):
     """Busca el EX y abre su ventana de Tramitación (Tramitar, o Adquirir → Sí → Tramitar).
     Lanza NoExiste (número mal escrito) o NoSePuedeAbrir (lo tiene otro usuario o grupo)."""
     import navegador
@@ -282,6 +282,8 @@ def abrir_expediente(page, expediente, t):
             if adquirido or not elegir("Adquirir"):
                 raise NoSePuedeAbrir(_motivo_no_abre(ex_txt, info, avisos))
             adquirido = True
+            if info is not None:
+                info["adquirido"] = True
             for v in _ventanas(page):
                 if any(b in ("Sí", "Si") for b in v["botones"]):
                     _click_js(page, v["titulo"], r"^(Sí|Si)$")
@@ -298,9 +300,10 @@ def abrir_expediente(page, expediente, t):
 def verificar_tramitable(page, expediente, t):
     """Antes de notificar: el EX existe y SADE deja abrirlo en Tramitación (para vincular y hacer el pase
     al final). Lo abre, lee sus documentos y lo vuelve a cerrar sin tocar nada.
-    Devuelve (pestaña, documentos del EX). Lanza NoExiste o NoSePuedeAbrir."""
+    Devuelve (pestaña, documentos del EX, ¿lo tomó del Buzón Grupal?). Lanza NoExiste o NoSePuedeAbrir."""
     import navegador
-    win = abrir_expediente(page, expediente, t)
+    info = {}
+    win = abrir_expediente(page, expediente, t, info)
     page = win.page
     docs = sorted(_documentos_en_ventana(win))
     try:
@@ -315,7 +318,7 @@ def verificar_tramitable(page, expediente, t):
     except Exception:
         pass
     page.goto(URL_EE, wait_until="domcontentloaded")    # vuelve al buzón (la ventana no queda abierta)
-    return page, docs
+    return page, docs, bool(info.get("adquirido"))
 
 
 def _documentos_en_ventana(win):

@@ -429,9 +429,10 @@ def _ejecutar(t, pw_estado):
                     try:
                         if fase == "sade":
                             page = pw_estado["pagina"]("expediente")
-                            page, docs = expediente.verificar_tramitable(page, caso["expediente"], t)
+                            page, docs, adq = expediente.verificar_tramitable(page, caso["expediente"], t)
                             t.resultado["documentos_ex"] = docs
-                            det = f"{caso['expediente']} existe y se puede abrir para vincular"
+                            det = f"{caso['expediente']} existe y se puede abrir para vincular" + (
+                                " (lo tomé del Buzón Grupal con «Adquirir»)" if adq else "")
                             fase = "gedo"
                         if pasos_ok.get("gedo", True):
                             gedo.preparar_sesion(pw_estado["pagina"]("gedo"), t)
@@ -669,10 +670,11 @@ def _ejecutar_traer_re(t, pw_estado):
     t.set_paso(p_ex, "corriendo")
     try:
         page = pw_estado["pagina"]("expediente")
-        page, docs_ex = expediente.verificar_tramitable(page, ex, t)
+        page, docs_ex, adq = expediente.verificar_tramitable(page, ex, t)
         t.resultado["documentos_ex"] = docs_ex
         t.resultado["asignacion"] = "ok"
-        t.set_paso(p_ex, "ok", f"{ex} se puede abrir para vincular · {len(docs_ex)} documento/s")
+        t.set_paso(p_ex, "ok", f"{ex} se puede abrir para vincular · {len(docs_ex)} documento/s" + (
+            " · lo tomé del Buzón Grupal («Adquirir»): ahora está en tu Buzón de Tareas" if adq else ""))
     except expediente.NoExiste:
         t.set_paso(p_ex, "error", f"{ex} no existe en SADE (¿está mal escrito?)")
         t.resultado["asignacion"] = "no_existe"

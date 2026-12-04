@@ -200,6 +200,12 @@
   .valid .v.error{background:var(--err-bg);border:1px solid var(--err-bd);color:var(--err)}
   .valid .v.aviso{background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn)}
   .prueba{background:var(--tad-bg);border:1px solid var(--tad-bd);color:var(--tad);padding:7px 10px;border-radius:var(--r-sm);font-size:12.5px;margin-top:8px}
+  .reBox{background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn);padding:9px 11px;border-radius:var(--r-sm);font-size:13px;margin:0 0 10px;line-height:1.45}
+  .reBox.suave{background:var(--surface-2);border-color:var(--border);color:var(--text-2);font-size:12.5px}
+  .reBox .btn{margin-top:7px}
+  .reBox a{color:inherit}
+  .fileItem .fname.ver{cursor:pointer}
+  .fileItem .fname.ver:hover{text-decoration:underline}
   button.btn.go{background:var(--ok);color:#06251a;width:100%;margin-top:10px;font-size:15px;min-height:44px}
   button.btn.go:hover{background:#5ee3b0}
   button.btn.go:disabled{background:#2c3a4d;color:#6c7b8f}
@@ -698,7 +704,8 @@ function renderFiles(){
   const box=$("fileList"); box.innerHTML="";
   FILES.forEach((f,i)=>{
     const d=document.createElement("div"); d.className="fileItem";
-    d.innerHTML=`<span class="ic">📄</span><span class="fname">${escapeHtml(f.name)}</span>`;
+    d.innerHTML=`<span class="ic">📄</span><span class="fname ver" title="Ver el PDF">${escapeHtml(f.name)}</span>`;
+    d.querySelector(".fname").onclick=()=>{ try{ window.open(URL.createObjectURL(f), "_blank"); }catch(e){ toast("No se pudo abrir el PDF","err"); } };
     const rm=document.createElement("button"); rm.className="frm"; rm.textContent="✕"; rm.title="Quitar";
     rm.onclick=()=>{ FILES.splice(i,1); delete FILE_TXT[f.name]; delete FILE_NUM[f.name]; renderFiles(); refrescarAdjuntos(); };
     d.appendChild(rm); box.appendChild(d);
@@ -788,15 +795,30 @@ function pintarAdjuntos(u){
   u.adjFaltan.forEach(n=>{ const s=document.createElement("span"); s.className="adj falta"; s.textContent="⚠️ Falta subir "+n; u.adjBox.appendChild(s); });
   if(!FILES.length && !u.adjFaltan.length){ const s=document.createElement("span"); s.className="muted"; s.textContent="(no hay PDF subidos)"; u.adjBox.appendChild(s); }
 }
-function refrescarAdjuntos(){ UI.notifs.forEach(u=>{ if(!u.esTAD) derivarAdjuntos(u); }); revalidar(); }
+function refrescarAdjuntos(){ UI.notifs.forEach(u=>{ if(!u.esTAD) derivarAdjuntos(u); }); revalidar(); if(!AUTO.corriendo) pintarRe(); }
 
 /* ---------- Controles: frenan el envío si la IA inventó o dejó algo sin completar ---------- */
 const CONTACTOS = new Set();   // emails conocidos que no hace falta que estén en los PDF
 function parseEmails(s){ return [...new Set(String(s||"").split(/[;,\s]+/).map(x=>x.trim().toLowerCase()).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)))]; }
 const _norm = s => String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g," ");
+let ASIG=null;   // lo que dijo SADE del expediente al traer el RE (ej. «lo tiene otro usuario»)
+// RE (presentaciones) que la PV o la IA mencionan pero que no están entre los PDF subidos:
+// de ahí salen los datos de la empresa (email, CUIT), así que conviene traerlos antes de notificar.
+function reFaltantes(){
+  const subidos=new Set([...Object.values(FILE_NUM).filter(Boolean), ...FILES.map(f=>numDeNombre(f.name)).filter(Boolean)]);
+  const cands=new Set();
+  Object.values(FILE_TXT).forEach(t=>numerosEn(t).forEach(n=>{ if(/^RE-/.test(n)) cands.add(n); }));
+  const o=LAST_OUT||{};
+  numerosEn([o.presentacion||"", ...(o.notificaciones||[]).map(n=>n.documentos_a_vincular||"")].join(" "))
+    .forEach(n=>{ if(/^RE-/.test(n)) cands.add(n); });
+  return [...cands].filter(n=>!subidos.has(n)).slice(0,4);
+}
 function validar(){
   if(!LAST_OUT) return [];
   const res=[]; const add=(nivel,msg)=>res.push({nivel,msg});
+  const faltaRe=reFaltantes();
+  if(ASIG && ASIG.ex===LAST_OUT.expediente && ASIG.msg) add("aviso", ASIG.msg+" Si notificás igual, la vinculación y el pase quedan para hacer a mano.");
+  if(faltaRe.length) add("aviso","La PV menciona "+faltaRe.join(", ")+" y no está entre los PDF: traelo con «📥 Traer el RE» y revisalo antes de notificar (de ahí salen los datos de la empresa).");
   const hayTexto=Object.values(FILE_TXT).some(t=>t && t.length>40);
   const docs=Object.values(FILE_TXT).join("\n");
   const docsN=_norm(docs), docsCompact=docs.toUpperCase().replace(/\s+/g,"");
@@ -804,7 +826,17 @@ function validar(){
   const multi=UI.notifs.length>1;
   UI.notifs.forEach((u,i)=>{
     const quien = multi ? ` (${u.n.para||("notificación "+(i+1))})` : "";
-    if(u.esTAD){ if(/FALTA/i.test(u.tad.value)) add("aviso","Hay un dato «FALTA» en el bloque de TAD"+quien+"."); return; }
+    if(u.esTAD){
+      const b=leerBloqueTad(u.tad.value), usarTad=!!($("pTad")&&$("pTad").checked&&AGENTE.on);
+      const nivel=usarTad?"error":"aviso";
+      if(/FALTA/i.test(u.tad.value)) add(nivel,"Hay un dato «FALTA» en el bloque de TAD"+quien+".");
+      const cuit=(b.cuit||"").replace(/\D/g,"");
+      if(cuit.length!==11) add(nivel,"El CUIT del bloque de TAD"+quien+" tiene que tener 11 números (ahora: «"+(b.cuit||"vacío")+"»).");
+      if(!numerosEn(b.documentos).length) add(nivel,"En «Documentos a vincular» del bloque de TAD"+quien+" no hay números SADE (ej. RE-2026-…-GCABA-DGRDT / PV-…).");
+      if(!b.mensaje) add(nivel,"Falta el «Mensaje:» del bloque de TAD"+quien+".");
+      if(hayTexto && cuit.length===11 && !docs.replace(/\D/g,"").includes(cuit)) add("aviso","El CUIT "+b.cuit+" no aparece en los PDF"+quien+" — confirmá que sea el de la empresa.");
+      return;
+    }
     const destTxt=u.dest.value, asunto=u.asunto.value, cuerpo=u.cuerpo.value;
     const dest=parseEmails(destTxt);
     if(/FALTA/i.test(destTxt+"\n"+asunto+"\n"+cuerpo)) add("error","Hay un dato marcado «FALTA»"+quien+". Completalo o borralo antes de enviar.");
@@ -1424,14 +1456,16 @@ function renderAuto(){
   box.style.display="";
   if(!AGENTE.on){ renderConectar(box); return; }
   if(AUTO.corriendo) return;  // no pisar el progreso de un envío en curso
-  const hayMail=UI.notifs.some(u=>!u.esTAD);
+  const hayMail=UI.notifs.some(u=>!u.esTAD), hayTad=UI.notifs.some(u=>u.esTAD);
   box.innerHTML=`
     <h3>🤖 Notificar automáticamente</h3>
     <div class="sesion" id="sesBox"></div>
     ${AGENTE.remoto?`<div class="remota"><button class="btn sec sm" id="btnVista">🖥️ Ventana remota</button><span class="muted">☁️ Agente en la nube · para entrar a Outlook, GEDO o Google usá la ventana remota · <a href="#" id="lnkDesc">🔒 cerrar sesión</a></span></div>`:""}
+    <div id="reBox"></div>
     <label class="chk"><input type="checkbox" id="pMail" ${hayMail?"checked":"disabled"}> Enviar el mail desde Outlook web</label>
     <label class="chk"><input type="checkbox" id="pPdf" checked> Guardar el PDF del mail enviado</label>
     <label class="chk"><input type="checkbox" id="pGedo" checked> GEDO: Notificación fehaciente (firmar y descargar)</label>
+    ${hayTad?`<label class="chk"><input type="checkbox" id="pTad" checked> 🏛️ TAD: notificar a la empresa por CUIT (Notificaciones electrónicas) y descargar la notificación</label>`:""}
     <label class="chk"><input type="checkbox" id="pVinc" checked> Expediente: vincular y hacer el pase</label>
     <label class="chk"><input type="checkbox" id="pImp"> Imprimir el documento final</label>
     <label class="chk" id="lExcel"><input type="checkbox" id="pExcel" checked> Agendar en la planilla (COLECTIVAS)</label>
@@ -1439,17 +1473,27 @@ function renderAuto(){
     <div id="pruebaBox"></div>
     <button class="btn go" id="btnAuto">🚀 Notificar automáticamente</button>
     <div class="pasos" id="pasosBox"></div>`;
-  const encadenar=()=>{ const m=$("pMail").checked, p=m&&$("pPdf").checked, g=p&&$("pGedo").checked;
-    $("pPdf").disabled=!m; $("pGedo").disabled=!p; $("pVinc").disabled=!g; };
-  $("pMail").onchange=encadenar; $("pPdf").onchange=encadenar; $("pGedo").onchange=encadenar;
+  const encadenar=()=>{ const m=$("pMail").checked, p=m&&$("pPdf").checked, g=p&&$("pGedo").checked, tad=!!($("pTad")&&$("pTad").checked);
+    $("pPdf").disabled=!m; $("pGedo").disabled=!p; $("pVinc").disabled=!(g||tad); revalidar(); };
+  $("pMail").onchange=encadenar; $("pPdf").onchange=encadenar; $("pGedo").onchange=encadenar; if($("pTad")) $("pTad").onchange=encadenar;
+  encadenar();
   if(AUTO.cfg && AUTO.cfg.vincular===false) $("pVinc").checked=false;
   $("btnAuto").onclick=lanzarAuto;
+  pintarRe();
   if($("lnkDesc")) $("lnkDesc").onclick=e=>{ e.preventDefault(); if(confirm("¿Cerrar la sesión del agente en este navegador? (para volver a usarlo vas a tener que poner la clave)")) cerrarSesionNube(); };
   if($("btnVista")) $("btnVista").onclick=()=>abrirVista();
   if(AUTO.cfg && AUTO.cfg.imprimir) $("pImp").checked=true;
   pintarSesiones(); revalidar(); refrescarEstado();
 }
 
+// Bloque de TAD (lo que se ve en pantalla, editable) → campos: Expediente / Empresa / CUIT / Documentos / Mensaje
+function leerBloqueTad(txt){
+  txt=String(txt||"");
+  const campo=k=>{ const m=new RegExp("^\s*"+k+"\s*:[ \t]*(.*)$","im").exec(txt); return m?m[1].trim():""; };
+  const i=txt.search(/^\s*Mensaje\s*:/im);
+  return { expediente:campo("Expediente"), empresa:campo("Empresa"), cuit:campo("CUIT"),
+           documentos:campo("Documentos a vincular"), mensaje: i>=0 ? txt.slice(i).replace(/^\s*Mensaje\s*:\s*/i,"").trim() : "" };
+}
 async function armarTrabajo(){
   const o=LAST_OUT||{};
   const caso={ expediente:o.expediente||"", sindicato:o.sindicato||"", sigla:o.sigla||"", empresa:o.empresa||"",
@@ -1460,14 +1504,68 @@ async function armarTrabajo(){
     audiencia_anterior_fecha:o.audiencia_anterior_fecha||"", audiencia_anterior_hora:o.audiencia_anterior_hora||"",
     fecha_presentacion:o.fecha_presentacion||"", motivo:o.motivo||"", resultado_acta:o.resultado_acta||"", notas:o.notas||"" };
   const notificaciones=UI.notifs.map(u=> u.esTAD
-    ? { via:"TAD", para:u.n.para||"", cuit:u.n.cuit||"", documentos_a_vincular:u.n.documentos_a_vincular||"", cuerpo:u.tad.value }
+    ? (b=>({ via:"TAD", para:b.empresa||u.n.para||"", cuit:b.cuit||u.n.cuit||"", documentos_a_vincular:b.documentos||u.n.documentos_a_vincular||"",
+             referencia:b.expediente||o.expediente||"", mensaje:b.mensaje, cuerpo:u.tad.value }))(leerBloqueTad(u.tad.value))
     : { via:"Email", para:u.n.para||"", destinatarios:parseEmails(u.dest.value), asunto:u.asunto.value.trim(), cuerpo:u.cuerpo.value, adjuntos:[...u.adjSel] });
   const usados=new Set(); notificaciones.forEach(n=>(n.adjuntos||[]).forEach(a=>usados.add(a)));
   const archivos=[];
   for(const f of FILES){ archivos.push({ nombre:f.name, base64:await fileToBase64(f), adjunto:usados.has(f.name) }); }
   const ck=id=>{ const e=$(id); return !!(e && e.checked && !e.disabled); };
   return { caso, notificaciones, archivos,
-    pasos:{ mail:ck("pMail"), pdf_mail:ck("pPdf"), gedo:ck("pGedo"), vincular:ck("pVinc"), imprimir:ck("pImp"), agenda_excel:ck("pExcel"), agenda_word:ck("pWord") } };
+    pasos:{ mail:ck("pMail"), pdf_mail:ck("pPdf"), gedo:ck("pGedo"), tad:ck("pTad"), vincular:ck("pVinc"), imprimir:ck("pImp"), agenda_excel:ck("pExcel"), agenda_word:ck("pWord") } };
+}
+
+/* ---------- Paso previo: traer el RE del expediente (antes de notificar, para revisarlo) ---------- */
+function pintarRe(){
+  const box=$("reBox"); if(!box) return;
+  const o=LAST_OUT||{};
+  if(!o.expediente){ box.innerHTML=""; return; }
+  const falta=reFaltantes();
+  const hayRe=FILES.some(f=>/^RE-/.test(FILE_NUM[f.name]||numDeNombre(f.name)||""));
+  if(falta.length){
+    box.className="reBox";
+    box.innerHTML=`📥 La PV menciona <b>${falta.map(escapeHtml).join(", ")}</b> y no lo subiste. El agente lo busca en GEDO,
+      lo suma a los PDF y la IA vuelve a leer todo; revisalo y después notificá.<br>
+      <button class="btn sm" id="btnTraerRe">📥 Traer ${falta.length>1?"los RE":"el RE"} desde SADE</button>`;
+    $("btnTraerRe").onclick=()=>traerRe(falta);
+  }else if(!hayRe){
+    box.className="reBox suave";
+    box.innerHTML=`¿Falta la presentación de la parte? <a href="#" id="lnkTraerRe">📥 Buscar el último RE del expediente</a>`;
+    $("lnkTraerRe").onclick=e=>{ e.preventDefault(); traerRe([]); };
+  }else{ box.innerHTML=""; box.className=""; }
+}
+async function traerRe(nums){
+  const o=LAST_OUT||{};
+  if(!o.expediente){ toast("Falta el número de expediente","err"); return; }
+  if(AUTO.corriendo){ toast("Esperá a que el agente termine lo que está haciendo","err"); return; }
+  AUTO.corriendo=true; revalidar();
+  const b=$("btnTraerRe"); if(b){ b.disabled=true; b.textContent="⏳ Buscando en SADE…"; }
+  let traidos=0, t=null;
+  try{
+    const caso={ expediente:o.expediente, sigla:o.sigla||"", sindicato:o.sindicato||"", empresa:o.empresa||"",
+      presentacion:o.presentacion||"", documento_notificado:o.documento_notificado||"" };
+    const r=await api("/api/trabajos",{method:"POST", body:JSON.stringify({tipo:"traer_re", caso, documentos:nums||[]})});
+    t=await seguirTrabajo(r.id, {silencioso:true});
+    for(const d of ((t.resultado||{}).documentos||[])){
+      const resp=await fetch(AGENTE.base+"/api/archivo?ruta="+encodeURIComponent(d.archivo),{ headers:{"X-Agente-Token":AGENTE.token} });
+      if(!resp.ok) continue;
+      const f=new File([await resp.blob()], d.numero+".pdf", {type:"application/pdf"});
+      if(!FILES.some(x=>x.name===f.name)){ FILES.push(f); traidos++; }
+    }
+  }catch(e){ toast("No se pudo traer el RE: "+e.message,"err"); }
+  finally{ AUTO.corriendo=false; }
+  const asig=t && t.resultado && t.resultado.asignacion;
+  ASIG = (asig && asig!=="ok") ? { ex:o.expediente, msg:asig } : null;
+  if(traidos){
+    renderFiles(); await extraerTextos();
+    toast("Listo: traje el RE. Lo vuelvo a leer con la IA…","ok");
+    await generar();     // la IA vuelve a leer PV + RE (emails, CUIT, datos de la empresa)
+    if(asig && asig!=="ok") setTimeout(()=>toast("Ojo: "+asig,"err"), 2900);
+  }else{
+    renderAuto(); revalidar();
+    if(t) pintarPasos(t);   // que se vea qué pasó
+    toast(asig && asig!=="ok" ? asig : "No pude traer el RE: mirá los pasos","err");
+  }
 }
 
 async function lanzarAuto(){
@@ -1485,10 +1583,12 @@ async function lanzarAuto(){
   const mails=UI.notifs.filter(u=>!u.esTAD);
   const resumen=mails.map(u=>"• Para: "+(cfg.modo_prueba?(cfg.correo_prueba+"  (PRUEBA, en vez de: "+parseEmails(u.dest.value).join(", ")+")"):parseEmails(u.dest.value).join(", "))+
     "\n  Asunto: "+u.asunto.value.trim()+"\n  Adjuntos: "+([...u.adjSel].join(", ")||"(ninguno)")).join("\n\n");
+  const tadsTxt=($("pTad")&&$("pTad").checked) ? UI.notifs.filter(u=>u.esTAD).map(u=>{ const b=leerBloqueTad(u.tad.value);
+    return "• TAD a CUIT "+b.cuit+" ("+(b.empresa||u.n.para||"empresa")+")\n  Documentos: "+b.documentos; }).join("\n\n") : "";
   const avisos=v.filter(x=>x.nivel==="aviso").map(x=>"⚠️ "+x.msg).join("\n");
   const pase = ($("pVinc").checked && !$("pVinc").disabled && !cfg.modo_prueba)
     ? "\n\nDespués: vincular en "+((LAST_OUT&&LAST_OUT.expediente)||"el expediente")+" y hacer el pase a "+(cfg.pase_reparticion||"DGRDT")+" / "+(cfg.pase_sector||"COLECTIVA")+"." : "";
-  if(!confirm((cfg.modo_prueba?"🧪 MODO PRUEBA\n\n":"")+"Se va a ENVIAR:\n\n"+resumen+pase+(avisos?"\n\nAvisos:\n"+avisos:"")+"\n\n¿Confirmás?")) return;
+  if(!confirm((cfg.modo_prueba?"🧪 MODO PRUEBA\n\n":"")+"Se va a ENVIAR:\n\n"+[resumen,tadsTxt].filter(Boolean).join("\n\n")+pase+(avisos?"\n\nAvisos:\n"+avisos:"")+"\n\n¿Confirmás?")) return;
   AUTO.corriendo=true; revalidar();
   $("btnAuto").textContent="⏳ Trabajando…";
   try{
@@ -1530,8 +1630,9 @@ function pintarPasos(t){
   });
   if(["ok","con_errores","error","cancelado"].includes(t.estado)){
     const fin=document.createElement("div"); fin.className="pasoI "+(t.estado==="ok"?"ok":"error");
-    fin.innerHTML=`<div class="ico">${t.estado==="ok"?"🎉":"⚠️"}</div><div><div class="tt">${t.estado==="ok"?"¡Listo! Notificación completa.":"Terminó con problemas"}</div>${t.error?`<div class="dd">${escapeHtml(t.error)}</div>`:""}</div>`;
-    if(!AGENTE.remoto){   // en la nube no hay carpeta que abrir: los PDF están en los links de cada paso
+    const esRe=t.tipo==="traer_re";
+    fin.innerHTML=`<div class="ico">${t.estado==="ok"?"🎉":"⚠️"}</div><div><div class="tt">${t.estado==="ok"?(esRe?"RE traído: revisalo antes de notificar.":"¡Listo! Notificación completa."):"Terminó con problemas"}</div>${t.error?`<div class="dd">${escapeHtml(t.error)}</div>`:""}</div>`;
+    if(!AGENTE.remoto && !esRe){   // en la nube no hay carpeta que abrir: los PDF están en los links de cada paso
       const b=document.createElement("button"); b.className="btn sec sm"; b.style.marginTop="6px"; b.textContent="📂 Abrir carpeta del caso";
       b.onclick=()=>api("/api/abrir",{method:"POST",body:JSON.stringify({ruta:t.carpeta})}).catch(e=>toast(e.message,"err"));
       fin.querySelector("div:last-child").appendChild(b);
@@ -1781,11 +1882,13 @@ document.addEventListener("click", async e=>{
   }catch(err){ if(w) w.close(); toast(err.message,"err"); }
 });
 
-async function seguirTrabajo(id){
+async function seguirTrabajo(id, opts){
+  opts=opts||{};
   for(;;){
     let t; try{ t=await api("/api/trabajos/"+id); }catch(e){ await sleep(1500); continue; }
     pintarPasos(t);
     if(["ok","con_errores","error","cancelado"].includes(t.estado)){
+      if(opts.silencioso) return t;
       if(t.estado==="ok") toast("Notificación completa ✓","ok"); else toast("Terminó con problemas: revisá los pasos","err");
       try{ const h=getHist(); if(h.length){ h[0].auto=t.estado; h[0].carpeta=t.carpeta; setHist(h); } }catch(e){}
       return t;
@@ -1810,6 +1913,7 @@ function pintarCfgAgente(){
       <div class="g2"><input type="text" id="agRepar" value="${escapeHtml(c.pase_reparticion||"")}"><input type="text" id="agSector" value="${escapeHtml(c.pase_sector||"")}"></div>
       <label class="lab">Motivo del pase</label><textarea id="agMotivo" rows="2">${escapeHtml(c.pase_motivo||"")}</textarea>
       <label class="chk"><input type="checkbox" id="agImp" ${c.imprimir?"checked":""}> Imprimir siempre el documento final</label>
+      <label class="chk"><input type="checkbox" id="agTadConf" ${c.tad_confirmar===false?"":"checked"}> TAD: frenar antes de enviar para que revise la notificación armada (recomendado)</label>
       <label class="lab">Planilla de agenda (link de Google Sheets)</label><input type="text" id="agXls" placeholder="https://docs.google.com/spreadsheets/…" value="${escapeHtml(c.agenda_excel||"")}">
       <label class="lab">Word de seguimiento (link de Drive)</label><input type="text" id="agDoc" placeholder="https://docs.google.com/document/…" value="${escapeHtml(c.agenda_word||"")}">
       <label class="lab">Firma del mail</label><textarea id="agFirma" rows="4">${escapeHtml(c.firma||"")}</textarea>
@@ -1840,7 +1944,7 @@ function pintarCfgAgente(){
     try{
       AUTO.cfg=await api("/api/config",{method:"POST",body:JSON.stringify({
         remitente:$("agRem").value.trim(), gedo_tipo_documento:$("agTipo").value.trim(), gedo_firmar:$("agFirmar").checked,
-        imprimir:$("agImp").checked, agenda_excel:$("agXls").value.trim().replace(/^"|"$/g,""), agenda_word:$("agDoc").value.trim().replace(/^"|"$/g,""),
+        imprimir:$("agImp").checked, tad_confirmar:$("agTadConf").checked, agenda_excel:$("agXls").value.trim().replace(/^"|"$/g,""), agenda_word:$("agDoc").value.trim().replace(/^"|"$/g,""),
         firma:$("agFirma").value.trim(),
         pase_reparticion:$("agRepar").value.trim().toUpperCase(), pase_sector:$("agSector").value.trim().toUpperCase(), pase_motivo:$("agMotivo").value.trim(),
         modo_prueba:$("agPrueba").checked, correo_prueba:$("agCorreo").value.trim() })});
@@ -1936,7 +2040,7 @@ $("btnCopyAll").onclick=()=>{
   const all=tas.map(t=>t.value).join("\n\n— — — — — — — — — —\n\n");
   copiarRich(all).then(ok=>toast(ok?"Todo copiado ✓":"No se pudo copiar", ok?"ok":"err"));
 };
-$("btnNuevo").onclick=()=>{ if(AUTO.corriendo){ toast("Esperá a que termine el envío en curso","err"); return; } FILES=[]; CONV=[]; LAST_OUT=null; UI={ref:null,interno:null,notifs:[]}; Object.keys(FILE_TXT).forEach(k=>{ delete FILE_TXT[k]; delete FILE_NUM[k]; }); $("validBox").innerHTML=""; $("autoBox").style.display="none"; renderFiles(); $("chatLog").innerHTML=""; $("cardOut").style.display="none"; { const es=$("emptyState"); if(es) es.style.display=""; const sh=$("sideHint"); if(sh) sh.style.display=""; const sp=$("sidePanel"); if(sp) sp.style.display="none"; } $("errBox").style.display="none"; };
+$("btnNuevo").onclick=()=>{ if(AUTO.corriendo){ toast("Esperá a que termine el envío en curso","err"); return; } ASIG=null; FILES=[]; CONV=[]; LAST_OUT=null; UI={ref:null,interno:null,notifs:[]}; Object.keys(FILE_TXT).forEach(k=>{ delete FILE_TXT[k]; delete FILE_NUM[k]; }); $("validBox").innerHTML=""; $("autoBox").style.display="none"; renderFiles(); $("chatLog").innerHTML=""; $("cardOut").style.display="none"; { const es=$("emptyState"); if(es) es.style.display=""; const sh=$("sideHint"); if(sh) sh.style.display=""; const sp=$("sidePanel"); if(sp) sp.style.display="none"; } $("errBox").style.display="none"; };
 
 /* ---------- Config (clave) ---------- */
 $("btnSaveKey").onclick=()=>{
