@@ -142,6 +142,7 @@ class Trabajo:
         with _LOCK:
             return {
                 "id": self.id,
+                "tipo": self.datos.get("tipo") or "notificar",
                 "estado": self.estado,
                 "pasos": json.loads(json.dumps(self.pasos)),
                 "log": list(self.log[-200:]),
@@ -248,6 +249,64 @@ def _cambiar_expediente(t, caso, mails, nuevo):
     t.anotar(f"Expediente corregido a mano: {viejo} → {nuevo}")
 
 
+def _trabajo_anterior(caso, mails, tads, horas=36):
+    """El último trabajo de este MISMO caso (mismo EX y mismo asunto del mail, o mismo documento si es
+    solo TAD) de las últimas horas que dejó algo hecho. Devuelve {'cuando', 'hechos': {clave: paso}} o None."""
+    ex = (caso.get("expediente") or "").strip()
+    if not ex or not os.path.isdir(CASOS):
+        return None
+    asuntos = [(n.get("asunto") or "").strip() for n in mails if (n.get("asunto") or "").strip()]
+    doc = (caso.get("documento_notificado") or "").strip()
+    limite = time.time() - horas * 3600
+    mejor = None
+    for d in os.listdir(CASOS):
+        ruta = os.path.join(CASOS, d, "resumen.json")
+        try:
+            mtime = os.path.getmtime(ruta)
+            if mtime < limite:
+                continue
+            with open(ruta, encoding="utf-8") as f:
+                r = json.load(f)
+        except Exception:
+            continue
+        c = r.get("caso") or {}
+        log = "\n".join(r.get("log") or [])
+        if (c.get("expediente") or "").strip() != ex or "MODO PRUEBA" in log:
+            continue
+        mismo = any(("Mail enviado: " + a) in log for a in asuntos) if asuntos else (bool(doc) and c.get("documento_notificado") == doc)
+        if not mismo:
+            continue
+        hechos = {p["clave"]: p for p in (r.get("pasos") or []) if p.get("estado") == "ok"}
+        if not any(k.startswith(("mail", "gedo", "tad")) for k in hechos):
+            continue
+        if not mejor or mtime > mejor["mtime"]:
+            mejor = {"mtime": mtime, "hechos": hechos,
+                     "cuando": dt.datetime.fromtimestamp(mtime).strftime("%d/%m a las %H:%M")}
+    return mejor
+
+
+def _usar_lo_hecho(tipo, i, p, previo, estado_mail, estado_tad, finales, t):
+    """Paso que ya se hizo en el trabajo anterior: no se repite, pero se usan sus resultados."""
+    archivos = [a for a in (previo.get("archivos") or []) if a and os.path.isfile(a)]
+    if tipo == "mail":
+        estado_mail.setdefault(i, {})["enviado"] = True
+    elif tipo == "pdf" and archivos:
+        estado_mail.setdefault(i, {})["pdf"] = archivos[0]
+    elif tipo in ("gedo", "tad"):
+        m = RX_DOC.search(previo.get("detalle") or "")
+        if m:
+            num = f"{m.group(1).upper()}-{m.group(2)}-{m.group(3)}-GCABA-{m.group(4).upper()}"
+            dest = estado_mail.setdefault(i, {}) if tipo == "gedo" else estado_tad.setdefault(i, {})
+            dest["numero"] = num
+            if archivos:
+                dest["pdf"] = archivos[0]
+                finales.append(archivos[0])
+    t.set_paso(p, "omitido", "Ya estaba hecho: " + (previo.get("detalle") or "")[:200])
+    for a in archivos:
+        if a not in p["archivos"]:
+            p["archivos"].append(a)
+
+
 def _captura(pw_estado, t, p):
     """Captura de pantalla de la última pestaña usada, adjunta al paso (para diagnosticar)."""
     try:
@@ -284,7 +343,8 @@ def _ejecutar(t, pw_estado):
     plan = []
     # Antes de enviar nada: ¿el EX existe en SADE? Si el acta lo trae mal, se corrige acá
     # (en el mail, la agenda y SADE) y la notificación sigue sola.
-    hace_ee = bool(mails) and pasos_ok.get("gedo", True) and pasos_ok.get("vincular", cfg.get("vincular", True))
+    hace_tad = bool(tads) and pasos_ok.get("tad", False)
+    hace_ee = (bool(mails) and pasos_ok.get("gedo", True) or hace_tad) and pasos_ok.get("vincular", cfg.get("vincular", True))
     if caso.get("expediente") and not prueba and pasos_ok.get("verificar_ex", hace_ee):
         plan.append(("verificar_ex", 0, t.paso("verificar_ex", "Verificar el expediente en SADE")))
     for i, n in enumerate(mails):
@@ -296,8 +356,9 @@ def _ejecutar(t, pw_estado):
                 if pasos_ok.get("gedo", True):
                     plan.append(("gedo", i, t.paso(f"gedo{i}", "GEDO: Notificación fehaciente" + sufijo)))
     for i, n in enumerate(tads):
-        plan.append(("tad", i, t.paso(f"tad{i}", "TAD (empresa sin email)")))
-    if mails and pasos_ok.get("gedo", True) and pasos_ok.get("vincular", cfg.get("vincular", True)):
+        if hace_tad:
+            plan.append(("tad", i, t.paso(f"tad{i}", "TAD: notificar a " + (n.get("para") or "la empresa"))))
+    if hace_ee:
         plan.append(("vincular", 0, t.paso("vincular", "Expediente: vincular y hacer el pase")))
     if pasos_ok.get("imprimir", cfg.get("imprimir")):
         plan.append(("imprimir", 0, t.paso("imprimir", "Imprimir")))
@@ -317,11 +378,40 @@ def _ejecutar(t, pw_estado):
         t.anotar(f"⚠️ MODO PRUEBA: los mails van solo a {cfg.get('correo_prueba')}, GEDO se saltea y la agenda va a las copias de prueba.")
 
     estado_mail = {}   # i -> dict(enviado, pdf, gedo_numero, gedo_pdf)
+    estado_tad = {}    # i -> dict(numero, pdf)
     finales = []       # PDFs finales para imprimir
     sin_sade = False   # el usuario eligió seguir sin SADE (vincular y pase a mano)
 
+    # ¿Este mismo caso ya se trabajó hace poco (ej. falló GEDO y se repite)? No volver a mandar el mail.
+    ya_hecho = {}
+    previo = None if prueba else _trabajo_anterior(caso, mails, tads)
+    if previo:
+        claves = {pp["clave"] for _, _, pp in plan}
+        hechos = {k: v for k, v in previo["hechos"].items() if k in claves and k != "verificar_ex"}
+        if hechos:
+            lista = "; ".join(v["titulo"] + (f" ({v['detalle'][:70]})" if v.get("detalle") else "") for v in hechos.values())
+            r = t.preguntar(p_arch, f"Este caso ya se trabajó el {previo['cuando']} y quedó hecho: {lista}. "
+                                    "¿Sigo solo con lo que faltó? (así no se manda dos veces el mismo mail)", botones=[
+                {"accion": "retomar", "texto": "Sí, solo lo que faltó"},
+                {"accion": "todo", "texto": "No, hacer todo de nuevo"},
+                {"accion": "cancelar", "texto": "Cancelar"}])
+            if r.get("accion") == "cancelar":
+                t.cancelar = True
+                raise Cancelado("Cancelado (el caso ya se había trabajado)")
+            if r.get("accion") == "retomar":
+                ya_hecho = hechos
+                t.anotar("Retomo el trabajo anterior: no repito " + ", ".join(hechos))
+            t.set_paso(p_arch, "ok")
+
     for tipo, i, p in plan:
         t.revisar_cancelacion()
+        if p["clave"] in ya_hecho:
+            _usar_lo_hecho(tipo, i, p, ya_hecho[p["clave"]], estado_mail, estado_tad, finales, t)
+            continue
+        if tipo == "verificar_ex" and "vincular" in ya_hecho:
+            # ya se vinculó y se hizo el pase: no volver a abrir (ni adquirir) el expediente
+            t.set_paso(p, "omitido", "El expediente ya estaba vinculado y con el pase hecho")
+            continue
         t.set_paso(p, "corriendo")
         try:
             if tipo == "verificar_ex":
@@ -432,15 +522,29 @@ def _ejecutar(t, pw_estado):
                 t.resultado.setdefault("gedo", []).append(res)
                 t.set_paso(p, "ok", (res.get("numero") or "Documento preparado (sin firmar)"), archivo=res.get("pdf"))
             elif tipo == "tad":
-                t.set_paso(p, "omitido", "La notificación por TAD todavía se hace a mano (el bloque está listo para copiar).")
+                n = tads[i]
+                if prueba:
+                    t.set_paso(p, "omitido", "Modo prueba: no se notifica por TAD (CUIT " + str(n.get("cuit") or "-") + ")")
+                    continue
+                if sin_sade and not caso.get("expediente"):
+                    raise RuntimeError("Falta el número de expediente para la referencia de TAD.")
+                import tad
+                res = tad.notificar(pw_estado["pagina"]("tad"), n, caso, cfg, t)
+                estado_tad[i] = res
+                if res.get("pdf"):
+                    finales.append(res["pdf"])
+                t.resultado.setdefault("tad", []).append(res)
+                t.set_paso(p, "ok", (res.get("numero") or "Notificación enviada") +
+                           f" · CUIT {res.get('cuit') or n.get('cuit')}", archivo=res.get("pdf"))
             elif tipo == "vincular":
                 notifs_gedo = [x.get("numero") for x in estado_mail.values() if x.get("numero")]
+                notifs_gedo += [x.get("numero") for x in estado_tad.values() if x.get("numero")]
                 numeros = ([caso["documento_notificado"]] if caso.get("documento_notificado") else []) + notifs_gedo
                 if prueba:
                     t.set_paso(p, "omitido", "Modo prueba: no se vincula ni se hace el pase (" + (", ".join(numeros) or "-") + ")")
                     continue
                 if not notifs_gedo:
-                    t.set_paso(p, "omitido", "No hay notificación firmada en GEDO para vincular")
+                    t.set_paso(p, "omitido", "No hay notificación (GEDO o TAD) para vincular")
                     continue
                 if sin_sade:
                     t.set_paso(p, "omitido", "A mano (elegiste seguir sin SADE): vincular " + ", ".join(numeros))
@@ -511,6 +615,89 @@ def _ejecutar(t, pw_estado):
     resumen = os.path.join(t.carpeta, "resumen.json")
     with open(resumen, "w", encoding="utf-8") as f:
         json.dump({"caso": caso, "pasos": t.pasos, "resultado": t.resultado, "log": t.log}, f, ensure_ascii=False, indent=2)
+
+
+RX_DOC = re.compile(r"\b([A-Z]{2,6})\s*-\s*(\d{4})\s*-\s*(\d{2,9})(?:\s*-\s*)+GCABA\s*-\s*([A-Z0-9]+)\b", re.I)
+
+
+def _ejecutar_traer_re(t, pw_estado):
+    """ANTES de notificar (botón «📥 Traer el RE» de la web): mira el expediente en SADE (¿se puede
+    abrir para vincular?), busca la presentación (RE) que acompaña a la PV, la descarga de GEDO y la
+    deja en la carpeta del caso para que la web la sume a los PDF y la vuelva a leer con la IA."""
+    import expediente
+    import gedo
+    caso = t.datos.get("caso") or {}
+    ex = (caso.get("expediente") or "").strip()
+    if not ex:
+        raise RuntimeError("Falta el número de expediente.")
+    pedidos = []
+    for x in (t.datos.get("documentos") or []):
+        m = RX_DOC.search(str(x or ""))
+        if m:
+            n = f"{m.group(1).upper()}-{m.group(2)}-{m.group(3)}-GCABA-{m.group(4).upper()}"
+            if n not in pedidos:
+                pedidos.append(n)
+    p_ex = t.paso("verificar_ex", "Mirar el expediente en SADE")
+    p_re = t.paso("buscar_re", "Buscar la presentación (RE)")
+    p_bajar = t.paso("bajar_re", "Descargar de GEDO")
+    os.makedirs(t.carpeta, exist_ok=True)
+    t.resultado["carpeta"] = t.carpeta
+
+    # 1) el expediente: ¿existe? ¿se puede abrir para vincular? (si lo tiene otro usuario, se avisa YA)
+    docs_ex = []
+    t.set_paso(p_ex, "corriendo")
+    try:
+        page = pw_estado["pagina"]("expediente")
+        page, docs_ex = expediente.verificar_tramitable(page, ex, t)
+        t.resultado["documentos_ex"] = docs_ex
+        t.resultado["asignacion"] = "ok"
+        t.set_paso(p_ex, "ok", f"{ex} se puede abrir para vincular · {len(docs_ex)} documento/s")
+    except expediente.NoExiste:
+        t.set_paso(p_ex, "error", f"{ex} no existe en SADE (¿está mal escrito?)")
+        t.resultado["asignacion"] = "no_existe"
+    except Exception as e:
+        aviso = str(e) if isinstance(e, expediente.NoSePuedeAbrir) else f"No pude abrir el expediente: {str(e)[:200]}"
+        t.resultado["asignacion"] = aviso
+        t.set_paso(p_ex, "error", aviso)
+        if not isinstance(e, expediente.NoSePuedeAbrir):
+            t.anotar(traceback.format_exc()[-1200:])
+            _captura(pw_estado, t, p_ex)
+    t.revisar_cancelacion()
+
+    # 2) qué RE traer: el/los que menciona la PV; si no, el último RE del expediente
+    t.set_paso(p_re, "corriendo")
+    if not pedidos:
+        res = sorted((d for d in docs_ex if d.upper().startswith("RE-")),
+                     key=lambda d: int(expediente.partes(d)[2]), reverse=True)
+        if res:
+            pedidos = res[:1]
+            t.set_paso(p_re, "ok", f"La PV no dice el número: tomo el último RE del expediente, {pedidos[0]}")
+        else:
+            t.set_paso(p_re, "error", "La PV no menciona ningún RE y no encontré uno en el expediente.")
+            t.set_paso(p_bajar, "omitido", "No hay nada para descargar")
+            return
+    else:
+        t.set_paso(p_re, "ok", ", ".join(pedidos) + (" (está en el expediente)" if docs_ex and all(
+            p in docs_ex for p in pedidos) else ""))
+
+    # 3) descargarlos de GEDO (consulta por número)
+    t.set_paso(p_bajar, "corriendo")
+    traidos = []
+    for num in pedidos[:4]:
+        t.revisar_cancelacion()
+        try:
+            ruta = gedo.descargar_documento(pw_estado["pagina"]("gedo"), num, t.carpeta, t)
+            traidos.append({"numero": num, "archivo": ruta})
+            p_bajar["archivos"].append(ruta)
+        except Exception as e:
+            t.anotar(f"No pude descargar {num}: {e}")
+            t.anotar(traceback.format_exc()[-1200:])
+            _captura(pw_estado, t, p_bajar)
+    t.resultado["documentos"] = traidos
+    if traidos:
+        t.set_paso(p_bajar, "ok", "Descargado: " + ", ".join(x["numero"] for x in traidos))
+    else:
+        t.set_paso(p_bajar, "error", "No pude descargar " + ", ".join(pedidos) + " (mirá la Ventana remota)")
 
 
 def iniciar_trabajador():
@@ -584,7 +771,10 @@ def _bucle():
             continue
         t.estado = "corriendo"
         try:
-            _ejecutar(t, estado)
+            if t.datos.get("tipo") == "traer_re":
+                _ejecutar_traer_re(t, estado)
+            else:
+                _ejecutar(t, estado)
             errores = [p for p in t.pasos if p["estado"] == "error"]
             t.estado = "con_errores" if errores else "ok"
         except Cancelado:
