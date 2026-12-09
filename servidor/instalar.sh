@@ -113,6 +113,11 @@ done
 sudo netfilter-persistent save >/dev/null 2>&1 || true
 
 echo "== 8/8 Arranque"
+# Las actualizaciones automáticas de Ubuntu (needrestart) NO reinician los servicios del notificador:
+# si se reinicia la pantalla virtual se cae el navegador y se pierden las sesiones de SADE/GEDO
+# (pasó el 9/12/2026 con una actualización de libc). Quedan con lo viejo hasta el próximo reinicio.
+sudo mkdir -p /etc/needrestart/conf.d
+echo '$nrconf{override_rc}{qr(^notificador-)} = 0;' | sudo tee /etc/needrestart/conf.d/notificador.conf >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable -q notificador-pantalla notificador-ventanas notificador-vnc notificador-novnc notificador-agente caddy
 sudo systemctl restart notificador-pantalla

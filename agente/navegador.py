@@ -8,6 +8,7 @@ Navegador propio del Notificador (Chrome con un perfil separado).
 """
 import glob
 import os
+import re
 import subprocess
 import time
 import urllib.request
@@ -168,10 +169,19 @@ def abrir_url(url):
         abrir_chrome([url])
         return
     import json
+    # la misma aplicación aunque esté en su página de inicio de sesión (si no, cada pedido abría otra
+    # pestaña de login: el 9/12 quedaron 7 abiertas)
+    if "buenosaires.gob.ar" in url:
+        misma = re.compile(r"buenosaires\.gob\.ar|gcba\.gob\.ar")
+    elif "outlook" in url:
+        misma = re.compile(r"outlook\.|microsoftonline|login\.live")
+    else:
+        misma = None
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{PUERTO_CDP}/json/list", timeout=2) as r:
             for t in json.loads(r.read().decode("utf-8")):
-                if t.get("type") == "page" and t.get("url", "").startswith(url):
+                u = t.get("url", "")
+                if t.get("type") == "page" and (u.startswith(url) or (misma and misma.search(u))):
                     urllib.request.urlopen(f"http://127.0.0.1:{PUERTO_CDP}/json/activate/{t['id']}", timeout=2)
                     return
     except Exception:

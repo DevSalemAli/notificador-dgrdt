@@ -25,8 +25,11 @@ _IDS = {}            # página → id de pestaña
 # transmisión: último cuadro publicado + aviso a quienes esperan
 _COND = threading.Condition()
 _CUADRO = {"seq": 0, "img": b"", "meta": {}}
-_ESTADO = {"tab": "", "hasta": 0.0, "actividad": 0.0, "hash": "", "forzar": False, "uso": 0.0}
+_ESTADO = {"tab": "", "hasta": 0.0, "actividad": 0.0, "hash": "", "forzar": False, "uso": 0.0,
+           "pedida": "", "ocupado": 0.0}
+_GEN = {"n": 0}     # generación del hilo de la vista: si uno se cuelga, se larga otro y el viejo se retira
 SOLTAR_TRAS = 15    # segundos sin nadie mirando: se suelta la conexión al navegador (ver _trabajador)
+TRABADO_TRAS = 50   # segundos en una sola operación = hilo colgado (ej. foto de una pestaña que no se dibuja)
 
 # teclas permitidas desde la web
 TECLAS = {"Enter": "Enter", "Tab": "Tab", "ShiftTab": "Shift+Tab", "Backspace": "Backspace",
@@ -39,13 +42,22 @@ RAPIDO, LENTO = 0.12, 0.35      # segundos entre fotos: después de actuar / en 
 
 
 # ------------------------------------------------------------------ hilo de la vista
-def _trabajador():
+def _trabajador(gen):
     from playwright.sync_api import sync_playwright
     import navegador
     pw = sync_playwright().start()
     browser = None
     proxima = 0.0
     while True:
+        if gen != _GEN["n"]:
+            # este hilo quedó colgado y ya lo reemplazó otro: se retira sin tocar nada más
+            try:
+                if browser is not None:
+                    browser.close()
+            except Exception:
+                pass
+            return
+        _ESTADO["ocupado"] = 0.0
         mirando = time.time() < _ESTADO["hasta"]
         try:
             t = _COLA.get(timeout=0.03 if mirando else 1.0)    # None = solo despertar
@@ -80,22 +92,28 @@ def _trabajador():
             time.sleep(1)
             continue
         if t is not None:
+            _ESTADO["ocupado"] = time.time()
             try:
                 t["res"]["valor"] = t["fn"](ctx)
             except Exception as e:
                 t["res"]["error"] = f"{type(e).__name__}: {str(e)[:200]}"
             finally:
                 t["res"]["listo"].set()
+            _ESTADO["ocupado"] = 0.0
             _ESTADO["actividad"] = time.time()
             _ESTADO["forzar"] = True
+        if gen != _GEN["n"]:
+            continue
         if time.time() < _ESTADO["hasta"]:
             ahora = time.time()
             if _ESTADO["forzar"] or ahora >= proxima:
                 _ESTADO["forzar"] = False
+                _ESTADO["ocupado"] = time.time()
                 try:
                     _publicar(ctx)
                 except Exception:
                     _CDP.clear()
+                _ESTADO["ocupado"] = 0.0
                 rapido = (time.time() - _ESTADO["actividad"]) < 4
                 proxima = time.time() + (RAPIDO if rapido else LENTO)
 
@@ -112,10 +130,21 @@ def _ejecutar(fn, timeout=30):
 
 
 def _arrancar():
+    """Arranca el hilo de la vista; si el que hay quedó colgado (una operación de más de TRABADO_TRAS
+    segundos), larga uno nuevo con su propia conexión: así la Ventana remota nunca queda muerta."""
     global _HILO
     with _LOCK:
-        if _HILO is None or not _HILO.is_alive():
-            _HILO = threading.Thread(target=_trabajador, name="vista", daemon=True)
+        vivo = _HILO is not None and _HILO.is_alive()
+        ocupado = _ESTADO.get("ocupado") or 0.0
+        if vivo and ocupado and time.time() - ocupado > TRABADO_TRAS:
+            vivo = False
+            _ESTADO["ocupado"] = 0.0
+            _CDP.clear()
+            _IDS.clear()
+            _ESTADO["frente"] = ""
+        if not vivo:
+            _GEN["n"] += 1
+            _HILO = threading.Thread(target=_trabajador, args=(_GEN["n"],), name=f"vista{_GEN['n']}", daemon=True)
             _HILO.start()
 
 
@@ -168,7 +197,24 @@ def _a_jpeg(png, calidad=CALIDAD, ancho_max=ANCHO_MAX):
         return png, "image/png"
 
 
+def _visible(pg):
+    try:
+        return pg.evaluate("() => document.visibilityState") == "visible"
+    except Exception:
+        return False
+
+
 def _png(ctx, pg):
+    """Foto de la pestaña. Solo si se está dibujando (al frente): a una pestaña de fondo Chrome no le
+    saca la foto nunca y el pedido por CDP no tiene límite de tiempo (dejaba colgada la vista)."""
+    if not _visible(pg):
+        try:
+            pg.bring_to_front()
+            pg.wait_for_timeout(150)
+        except Exception:
+            pass
+        if not _visible(pg):
+            return pg.screenshot(type="png", timeout=8000)      # con límite: si no sale, error y sigue
     try:
         s = _CDP.get(pg)
         if s is None:
@@ -176,7 +222,7 @@ def _png(ctx, pg):
         return base64.b64decode(s.send("Page.captureScreenshot", {"format": "png", "optimizeForSpeed": True})["data"])
     except Exception:
         _CDP.pop(pg, None)
-        return pg.screenshot(type="png", timeout=20000)
+        return pg.screenshot(type="png", timeout=8000)
 
 
 def _capturar(ctx, pg, calidad=CALIDAD, previo=""):
@@ -205,18 +251,20 @@ def _tab_activa():
 
 
 def _publicar(ctx):
-    """Saca la foto de la pestaña que se está mirando y, si cambió, la publica para la transmisión.
-    OJO: la pestaña tiene que estar AL FRENTE: Chrome casi no dibuja las de fondo (~1 por segundo)
-    y cada foto de una pestaña de fondo tarda ~1 s."""
-    tid = _ESTADO["tab"] or _tab_activa()
-    pg = _pagina(ctx, tid)
-    tid = _id(ctx, pg)
-    if _ESTADO.get("frente") != tid:
+    """Saca la foto de la pestaña que está AL FRENTE en el navegador y, si cambió, la publica.
+    Sigue al frente (lo que esté haciendo el agente o lo que elijas en la web): no se fuerza otra
+    pestaña, porque Chrome no dibuja las de fondo y además le cambiaría la pestaña a un trabajo."""
+    pedida = _ESTADO.get("pedida") or ""
+    if pedida:                                   # la web eligió otra pestaña: se la trae al frente una vez
+        _ESTADO["pedida"] = ""
         try:
-            pg.bring_to_front()
+            _pagina(ctx, pedida).bring_to_front()
         except Exception:
             pass
-        _ESTADO["frente"] = tid
+    pg = _pagina(ctx, _tab_activa())
+    tid = _id(ctx, pg)
+    if tid != _ESTADO["tab"]:
+        _ESTADO["hash"] = ""                     # otra pestaña: mandar la foto aunque sea igual
     cap = _capturar(ctx, pg, previo=_ESTADO["hash"])
     if cap.get("igual"):
         return
@@ -240,7 +288,7 @@ def mirar(tab=""):
     """Alguien abrió (o sigue con) la transmisión: seguir sacando fotos unos segundos más."""
     _arrancar()
     if tab and tab != _ESTADO["tab"]:
-        _ESTADO["tab"] = tab
+        _ESTADO["pedida"] = tab
         _ESTADO["hash"] = ""
     _ESTADO["hasta"] = time.time() + 6
     _ESTADO["uso"] = time.time()

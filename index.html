@@ -1571,14 +1571,11 @@ async function traerRe(nums){
 async function lanzarAuto(){
   const v=revalidar()||[];
   if(v.some(x=>x.nivel==="error")){ toast("Corregí lo marcado en rojo antes de enviar","err"); return; }
+  // Ya no se frena por falta de sesión: cada paso del agente espera con ✋ a que inicies sesión y la
+  // Ventana remota se abre sola con el login (antes cada 🚀 abría otra pestaña de login y no seguía).
   const faltaOutlook = !AUTO.ses.outlook && $("pMail").checked;
   const faltaGedo = !AUTO.ses.gedo && $("pGedo").checked && !$("pGedo").disabled;
-  if(faltaOutlook || faltaGedo){
-    if(AGENTE.remoto) abrirVista();
-    api("/api/navegador",{method:"POST",body:"{}"}).catch(()=>{});
-    toast("Abrí la ventana del notificador: iniciá sesión en "+[faltaOutlook&&"Outlook",faltaGedo&&"GEDO"].filter(Boolean).join(" y ")+". Cuando el aviso quede en verde, tocá 🚀 de nuevo.","err");
-    return;
-  }
+  const faltan=[faltaOutlook&&"Outlook", faltaGedo&&"SADE/GEDO"].filter(Boolean);
   const cfg=AUTO.cfg||{};
   const mails=UI.notifs.filter(u=>!u.esTAD);
   const resumen=mails.map(u=>"• Para: "+(cfg.modo_prueba?(cfg.correo_prueba+"  (PRUEBA, en vez de: "+parseEmails(u.dest.value).join(", ")+")"):parseEmails(u.dest.value).join(", "))+
@@ -1588,7 +1585,8 @@ async function lanzarAuto(){
   const avisos=v.filter(x=>x.nivel==="aviso").map(x=>"⚠️ "+x.msg).join("\n");
   const pase = ($("pVinc").checked && !$("pVinc").disabled && !cfg.modo_prueba)
     ? "\n\nDespués: vincular en "+((LAST_OUT&&LAST_OUT.expediente)||"el expediente")+" y hacer el pase a "+(cfg.pase_reparticion||"DGRDT")+" / "+(cfg.pase_sector||"COLECTIVA")+"." : "";
-  if(!confirm((cfg.modo_prueba?"🧪 MODO PRUEBA\n\n":"")+"Se va a ENVIAR:\n\n"+[resumen,tadsTxt].filter(Boolean).join("\n\n")+pase+(avisos?"\n\nAvisos:\n"+avisos:"")+"\n\n¿Confirmás?")) return;
+  const login = faltan.length ? "\n\n🔐 Todavía no iniciaste sesión en "+faltan.join(" y ")+": el agente te lo va a pedir cuando llegue a ese paso (se abre sola la Ventana remota)." : "";
+  if(!confirm((cfg.modo_prueba?"🧪 MODO PRUEBA\n\n":"")+"Se va a ENVIAR:\n\n"+[resumen,tadsTxt].filter(Boolean).join("\n\n")+pase+(avisos?"\n\nAvisos:\n"+avisos:"")+login+"\n\n¿Confirmás?")) return;
   AUTO.corriendo=true; revalidar();
   $("btnAuto").textContent="⏳ Trabajando…";
   try{
