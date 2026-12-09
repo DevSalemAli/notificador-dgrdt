@@ -250,6 +250,18 @@ def _tab_activa():
     return ""
 
 
+def _arreglar_login(pg):
+    """Si el login de Buenos Aires Ciudad quedó abierto mucho tiempo, al entrar SADE/GEDO devuelven
+    «400 Bad Request» (oidc_callback): la sesión igual quedó iniciada, así que se vuelve a la aplicación."""
+    try:
+        u = pg.url or ""
+        if "oidc_callback" in u and "400" in (pg.title() or ""):
+            pg.goto("https://eut-pr.apps.buenosaires.gob.ar/gedo-web/" if "eut-pr" in u
+                    else "https://eue-pr.apps.buenosaires.gob.ar/expedientes-web/", wait_until="domcontentloaded")
+    except Exception:
+        pass
+
+
 def _publicar(ctx):
     """Saca la foto de la pestaña que está AL FRENTE en el navegador y, si cambió, la publica.
     Sigue al frente (lo que esté haciendo el agente o lo que elijas en la web): no se fuerza otra
@@ -262,6 +274,7 @@ def _publicar(ctx):
         except Exception:
             pass
     pg = _pagina(ctx, _tab_activa())
+    _arreglar_login(pg)
     tid = _id(ctx, pg)
     if tid != _ESTADO["tab"]:
         _ESTADO["hash"] = ""                     # otra pestaña: mandar la foto aunque sea igual
