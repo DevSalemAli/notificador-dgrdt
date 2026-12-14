@@ -428,11 +428,14 @@ def _ejecutar(t, pw_estado):
                 while True:
                     try:
                         if fase == "sade":
+                            # solo se BUSCA: para saber que existe no hace falta abrirlo ni adquirirlo
+                            # (si al final lo tiene otro usuario, el paso de vincular pregunta qué hacer)
                             page = pw_estado["pagina"]("expediente")
-                            page, docs, adq = expediente.verificar_tramitable(page, caso["expediente"], t)
-                            t.resultado["documentos_ex"] = docs
-                            det = f"{caso['expediente']} existe y se puede abrir para vincular" + (
-                                " (lo tomé del Buzón Grupal con «Adquirir»)" if adq else "")
+                            page, fila = expediente.verificar(page, caso["expediente"], t)
+                            estado = " · ".join(x for x in (fila.get("Tarea/Estado") or "",
+                                                            ("usuario anterior " + fila["Usuario Anterior"])
+                                                            if fila.get("Usuario Anterior") else "") if x)
+                            det = f"{caso['expediente']} existe en SADE" + (f" ({estado})" if estado else "")
                             fase = "gedo"
                         if pasos_ok.get("gedo", True):
                             gedo.preparar_sesion(pw_estado["pagina"]("gedo"), t)
@@ -659,22 +662,27 @@ def _ejecutar_traer_re(t, pw_estado):
             n = f"{m.group(1).upper()}-{m.group(2)}-{m.group(3)}-GCABA-{m.group(4).upper()}"
             if n not in pedidos:
                 pedidos.append(n)
-    p_ex = t.paso("verificar_ex", "Mirar el expediente en SADE")
+    p_ex = t.paso("verificar_ex", "Buscar el expediente en SADE")
     p_re = t.paso("buscar_re", "Buscar la presentación (RE)")
     p_bajar = t.paso("bajar_re", "Descargar de GEDO")
     os.makedirs(t.carpeta, exist_ok=True)
     t.resultado["carpeta"] = t.carpeta
 
-    # 1) el expediente: ¿existe? ¿se puede abrir para vincular? (si lo tiene otro usuario, se avisa YA)
+    # 1) el expediente: ¿existe? (solo se busca; se abre únicamente si hay que buscar el RE adentro)
     docs_ex = []
     t.set_paso(p_ex, "corriendo")
     try:
         page = pw_estado["pagina"]("expediente")
-        page, docs_ex, adq = expediente.verificar_tramitable(page, ex, t)
-        t.resultado["documentos_ex"] = docs_ex
+        if pedidos:
+            page, fila = expediente.verificar(page, ex, t)
+            det = f"{ex} existe en SADE" + (f" ({fila['Tarea/Estado']})" if fila.get("Tarea/Estado") else "")
+        else:
+            page, docs_ex, adq = expediente.verificar_tramitable(page, ex, t)
+            t.resultado["documentos_ex"] = docs_ex
+            det = f"{ex}: {len(docs_ex)} documento/s" + (
+                " · lo tomé del Buzón Grupal («Adquirir»): ahora está en tu Buzón de Tareas" if adq else "")
         t.resultado["asignacion"] = "ok"
-        t.set_paso(p_ex, "ok", f"{ex} se puede abrir para vincular · {len(docs_ex)} documento/s" + (
-            " · lo tomé del Buzón Grupal («Adquirir»): ahora está en tu Buzón de Tareas" if adq else ""))
+        t.set_paso(p_ex, "ok", det)
     except expediente.NoExiste:
         t.set_paso(p_ex, "error", f"{ex} no existe en SADE (¿está mal escrito?)")
         t.resultado["asignacion"] = "no_existe"

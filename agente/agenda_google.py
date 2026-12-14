@@ -26,12 +26,14 @@ NUEVA_FECHA = {"cambio_fecha_con_presentacion", "cambio_fecha_sin_presentacion",
 COL = {"A": 0, "B": 1, "C": 2, "D": 3, "E": 4, "F": 5, "G": 6, "H": 7, "I": 8, "J": 9}
 BLOQUES_AUD = [10 + 4 * k for k in range(16)]   # K, O, S, … : Fecha Aud. | Virtual | PV | Fecha Notif.
 COL_ESTADO = 74      # BW «ESTADO R/AA/R/C»: desplegable estricto (Reserva, Acto Administrativo, Reabierto, Cierre)
-ESTADOS = {"RESERVA": "Reserva", "CIERRE": "Cierre"}
+# La guarda temporal va como «Cierre» en la BW (así la cargan en la oficina; la casilla CM «GUARDA
+# TEMPORAL» no se usa: está destildada en todas las filas).
+ESTADOS = {"RESERVA": "Reserva", "CIERRE": "Cierre", "GUARDA TEMPORAL": "Cierre"}
 
 
 def estado_acta(caso):
     """«Reserva» o «Cierre» según lo que dice el acta (o el escenario, si la IA no lo indicó)."""
-    r = (caso.get("resultado_acta") or "").strip().upper()
+    r = re.sub(r"[_\s]+", " ", (caso.get("resultado_acta") or "")).strip().upper()
     if r in ESTADOS:
         return ESTADOS[r]
     esc = caso.get("escenario") or ""
@@ -39,11 +41,13 @@ def estado_acta(caso):
 
 
 def ajustar_interno(caso, t):
-    """El texto del Word SIEMPRE empieza con «**[APERTURA ]EX SIGLA - EMPRESA**.» y, si el acta dice
-    CIERRE, no puede decir RESERVA (lo mismo que hace la web; acá por si se editó a mano)."""
+    """El texto del Word SIEMPRE empieza con «**[APERTURA ]EX SIGLA - EMPRESA**.», nunca lleva corchetes
+    (la IA a veces copia los «[EX]» del modelo) y dice lo que ordenó el acta: RESERVA, CIERRE o GUARDA
+    TEMPORAL (lo mismo que hace la web; acá por si se editó a mano)."""
     t = (t or "").strip()
     if not t:
         return t
+    t = re.sub(r"\[([^\]\n]{0,160})\]", r"\1", t).replace("[", "").replace("]", "")
     ex = (caso.get("expediente") or "").strip()
     m_ex = re.search(r"EX-\d{4}-\d+", ex, re.I)
     num_ex = m_ex.group(0).upper() if m_ex else ""
@@ -60,9 +64,12 @@ def ajustar_interno(caso, t):
                 t = f"**{ident}**. " + t[m.end():]
         elif num_ex not in t.upper():
             t = f"**{ident}**. " + re.sub(r"^\**\s*APERTURA\s*\**\.?\s*", "", t, flags=re.I)
-    if (caso.get("resultado_acta") or "").strip().upper() == "CIERRE":
+    res = re.sub(r"[_\s]+", " ", (caso.get("resultado_acta") or "")).strip().upper()
+    if res == "CIERRE":
         t = re.sub(r"RESERVA(\s+POR\s+\d+\s+D[IÍ]AS)?", "CIERRE", t, flags=re.I)
-    return t
+    elif res == "GUARDA TEMPORAL" and "GUARDA TEMPORAL" not in t.upper():
+        t = re.sub(r"RESERVA(\s+POR\s+\d+\s+D[IÍ]AS)?|\bCIERRE\b", "GUARDA TEMPORAL", t, count=1, flags=re.I)
+    return re.sub(r"[ \t]{2,}", " ", t)
 
 
 # ----------------------------------------------------------------- utilidades

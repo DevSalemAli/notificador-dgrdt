@@ -160,7 +160,11 @@ def notificacion_fehaciente(page, referencia, pdf_mail, carpeta, cfg, prueba, t)
     try:
         pdf_final = _descargar(page, numero, carpeta, t)
     except Exception as e:
-        t.anotar("No pude descargar el documento firmado: " + str(e)[:200])
+        t.anotar("No pude descargar el documento firmado desde Avisos (" + str(e)[:120] + "): lo busco por número.")
+        try:            # plan B: barra de búsqueda → Consultas → Descargar (el mismo camino que el RE)
+            pdf_final = descargar_documento(page, numero, carpeta, t)
+        except Exception as e2:
+            t.anotar("No pude descargar el documento firmado: " + str(e2)[:200])
     return {"numero": numero, "pdf": pdf_final, "referencia": referencia, "firmado": True}
 
 

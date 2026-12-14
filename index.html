@@ -416,7 +416,7 @@ Se adjunta [PV]
 
 Quedan ustedes debidamente notificados.
 
-7) reserva — Acta de audiencia donde comparecen ambas partes y se ordena la RESERVA o el CIERRE de las actuaciones, SIN fijar nueva fecha de audiencia. (Si el acta además fija nueva fecha, NO uses este: usá acta_firma_nueva_fecha.) OJO: el mail es el mismo, pero en resultado_acta y en el texto interno poné lo que DICE el acta: si dice cierre es CIERRE, si dice reserva es RESERVA.
+7) reserva — Acta de audiencia donde comparecen ambas partes y se ordena la RESERVA o el CIERRE de las actuaciones, SIN fijar nueva fecha de audiencia. (Si el acta además fija nueva fecha, NO uses este: usá acta_firma_nueva_fecha.) OJO: el mail es el mismo, pero en resultado_acta y en el texto interno poné lo que DICE el acta: si dice cierre es CIERRE, si dice reserva es RESERVA, y si "ordena la guarda temporal del expediente" es GUARDA TEMPORAL (no es reserva ni cierre).
 ASUNTO: [EX]. [SIGLA] - [EMPRESA]. NOTIFICA ACTA DE AUD. DEL [DD/M/AAAA del acta]
 CUERPO:
 Señores [NOMBRE SINDICATO] ([SIGLA]) y [EMPRESA]:
@@ -544,7 +544,8 @@ TEXTO INTERNO: usá el ítem 3 (presencial) o 4 (virtual) del CATÁLOGO DE TEXTO
 Además de la notificación, generá SIEMPRE el texto interno: es lo que el empleado carga en el sistema interno (distinto del cuerpo del mail). Elegí UN ítem del catálogo según lo que pasó en el documento.
 REGLAS DE FORMATO:
 - SIEMPRE empieza con el número de expediente seguido de las partes, en NEGRITA entre ** **: **APERTURA [EX] [SIGLA] - [EMPRESA]** en aperturas; **[EX] [SIGLA] - [EMPRESA]** en el resto. Nunca lo omitas ni dejes una parte afuera.
-- Si el acta ordena el CIERRE, el texto dice CIERRE (nunca RESERVA); si ordena la RESERVA, dice RESERVA.
+- Si el acta ordena el CIERRE, el texto dice CIERRE (nunca RESERVA); si ordena la RESERVA, dice RESERVA; si ordena la GUARDA TEMPORAL, dice GUARDA TEMPORAL.
+- Los corchetes [EX], [SIGLA], [D/M]… son marcadores: reemplazalos por el dato y NO dejes ningún corchete en el texto (ej.: **EX-2026-12345678-GCABA-DGRDT UOMRA - ACME S.A.**, nunca **[EX-2026-…] UOMRA…**).
 - Fechas en formato corto D/M SIN año (ej: 23/6). Horas en formato HH:MM Hs (normalizá "10.30" → "10:30").
 - [QUIEN] = quién hizo la presentación: la SIGLA del sindicato, o la palabra EMPRESA.
 - No inventes datos: si falta fecha/hora, dejá «FALTA: ...».
@@ -569,6 +570,8 @@ REGLAS DE FORMATO:
 **[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. RESERVA POR 10 DIAS. SE GENERÓ ACTA. VINCULADO.
 9b) ACTA: CIERRE SIN nueva fecha (comparecen ambas; el acta dice cierre):
 **[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. CIERRE. SE GENERÓ ACTA. VINCULADO.
+9c) ACTA: GUARDA TEMPORAL (el acta "ordena la guarda temporal del expediente"):
+**[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. GUARDA TEMPORAL. SE GENERÓ ACTA. VINCULADO.
 10) ACTA: guarda/reserva con EMPRESA AUSENTE:
 **[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. RESERVA. SE GENERÓ ACTA. VINCULADO.
 10b) ACTA: CIERRE con EMPRESA AUSENTE (acta a firmar solo al sindicato):
@@ -594,7 +597,7 @@ CONTACTOS CONOCIDOS (emails que la DGRDT ya tiene; usalos cuando una parte no tr
 - link_meet: link de Google Meet copiado EXACTO del documento si es virtual; si no, "".
 - audiencia_anterior_fecha / audiencia_anterior_hora: solo en cambios de fecha (la audiencia que se deja sin efecto), mismos formatos.
 - fecha_presentacion: fecha de la presentación de parte (la del RE/IF de la presentación, ej. "Buenos Aires, Viernes 20 de Noviembre de 2026" → "20/11/2026"), formato DD/MM/AAAA. "" si no hay presentación.
-- resultado_acta: en actas de audiencia, "RESERVA" si el acta ordena la reserva de las actuaciones y "CIERRE" si ordena el cierre (o archivo); "" en cualquier otro caso. Copialo de lo que DICE el acta.
+- resultado_acta: en actas de audiencia, "RESERVA" si el acta ordena la reserva de las actuaciones, "CIERRE" si ordena el cierre (o archivo) y "GUARDA TEMPORAL" si ordena la guarda temporal del expediente; "" en cualquier otro caso. Copialo de lo que DICE el acta.
 - motivo: UNO de estos valores exactos según el objeto del reclamo: SALARIALES, ART 223 BIS, CONDICIONES LABORALES, PREMIOS, OTROS, SIN ESPECIFICAR, SOSTENIMIENTO DE TRABAJO, APLICACION DE CCT, CERTIF LIBRE CONFLICT COLEC. Si no está claro, "SIN ESPECIFICAR".
 - Los números de documento escribilos SIEMPRE completos y sin espacios (EX-AAAA-NNNNNNNN-GCABA-DGRDT; si el documento dice "EX-2026-49118422- -GCABA-DGRDT", escribí "EX-2026-49118422-GCABA-DGRDT").
 
@@ -1100,10 +1103,12 @@ $("btnChat").onclick=enviarCorreccion;
 $("chatMsg").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); enviarCorreccion(); } });
 
 // Texto interno: SIEMPRE empieza con «**[APERTURA ]EX SIGLA - EMPRESA**.» (número de expediente seguido de las
-// partes) y, si el acta dice CIERRE, no puede decir RESERVA.
+// partes), nunca lleva corchetes (la IA a veces copia los «[EX]» del modelo) y dice lo que ordenó el acta:
+// RESERVA, CIERRE o GUARDA TEMPORAL.
 function ajustarInterno(out){
   let t=String(out.texto_interno||"").trim();
   if(!t) return t;
+  t=t.replace(/\[([^\]\n]{0,160})\]/g,"$1").replace(/[\[\]]/g,"");
   const ex=String(out.expediente||"").trim();
   const numEx=(ex.match(/EX-\d{4}-\d+/i)||[""])[0].toUpperCase();
   const sigla=String(out.sigla||out.sindicato||"").trim(), empresa=String(out.empresa||"").trim();
@@ -1119,8 +1124,19 @@ function ajustarInterno(out){
       t="**"+ident+"**. "+t.replace(/^\**\s*APERTURA\s*\**\.?\s*/i,"");   // no tenía el expediente
     }
   }
-  if(String(out.resultado_acta||"").toUpperCase()==="CIERRE") t=t.replace(/RESERVA(\s+POR\s+\d+\s+D[IÍ]AS)?/gi, "CIERRE");
-  return t;
+  const res=String(out.resultado_acta||"").toUpperCase().replace(/[_\s]+/g," ").trim();
+  if(res==="CIERRE") t=t.replace(/RESERVA(\s+POR\s+\d+\s+D[IÍ]AS)?/gi, "CIERRE");
+  else if(res==="GUARDA TEMPORAL" && !/GUARDA TEMPORAL/i.test(t)) t=t.replace(/RESERVA(\s+POR\s+\d+\s+D[IÍ]AS)?|\bCIERRE\b/i, "GUARDA TEMPORAL");
+  return t.replace(/[ \t]{2,}/g," ");
+}
+// Lo que ORDENA el acta, leído directo del PDF (no depende de la IA): «ordena la guarda temporal»,
+// «ordena la reserva…», «ordena el cierre / archivo». Vacío si no hay un acta así entre los PDF.
+function resultadoDeActa(){
+  const txt=Object.values(FILE_TXT).join("\n").replace(/\s+/g," ");
+  const m=/ordena(?:n|r)?\s+(?:la\s+|el\s+)?(guarda\s+temporal|reserva|cierre|archivo)/i.exec(txt);
+  if(!m) return "";
+  const v=m[1].toLowerCase().replace(/\s+/g," ");
+  return v==="guarda temporal" ? "GUARDA TEMPORAL" : v==="reserva" ? "RESERVA" : "CIERRE";
 }
 
 function render(out){
@@ -1147,6 +1163,8 @@ function render(out){
 
   // texto interno (va al Word de seguimiento)
   const iw=$("internoWrap"); iw.innerHTML="";
+  // lo que ordena el acta sale del PDF (la IA a veces pone «RESERVA» cuando el acta dice guarda temporal)
+  { const r=resultadoDeActa(); if(r && (out.resultado_acta || /reserva|cierre/i.test(String(out.escenario||"")))) out.resultado_acta=r; }
   out.texto_interno=ajustarInterno(out);
   const ti=(out.texto_interno||"").trim();
   if(ti){
@@ -1603,9 +1621,27 @@ async function lanzarAuto(){
 
 const ICO={pendiente:"○", corriendo:'<div class="spin sm"></div>', ok:"✅", error:"❌", omitido:"⏭️", esperando:"✋"};
 const VISTA_AUTO=new Set();   // pasos que ya abrieron solos la Ventana remota (para no insistir si la cerrás)
+// Cuando el agente espera algo de vos (✋ iniciar sesión, una pregunta): la pestaña lo dice y suena una vez,
+// así te enterás aunque estés en otra ventana (antes un login de GEDO quedó esperando sin que nadie lo viera).
+const TITULO_BASE=document.title;
+let _avisoEspera="";
+function avisarEspera(t){
+  const p=(t.pasos||[]).find(x=>x.estado==="esperando");
+  if(!p || ["ok","con_errores","error","cancelado"].includes(t.estado)){ document.title=TITULO_BASE; _avisoEspera=""; return; }
+  document.title="✋ "+(/sesi[oó]n/i.test(p.detalle||"")?"Iniciá sesión":"Te necesito")+" — Notificador";
+  const k=t.id+":"+p.clave+":"+String(p.detalle||"").slice(0,40);
+  if(_avisoEspera===k) return;
+  _avisoEspera=k;
+  try{
+    const ac=new (window.AudioContext||window.webkitAudioContext)(), o=ac.createOscillator(), g=ac.createGain();
+    o.frequency.value=880; g.gain.value=0.07; o.connect(g); g.connect(ac.destination); o.start();
+    setTimeout(()=>{ o.frequency.value=660; }, 180); setTimeout(()=>{ try{ o.stop(); ac.close(); }catch(e){} }, 400);
+  }catch(e){}
+}
 function pintarPasos(t){
   const box=$("pasosBox"); if(!box) return;
   // se redibuja solo si algo cambió (si no, se borraría lo que estás escribiendo en una pregunta)
+  avisarEspera(t);
   const firma=JSON.stringify([t.estado,t.pasos,t.pregunta,t.error]);
   if(box.dataset.firma===firma) return;
   box.dataset.firma=firma;
@@ -1911,7 +1947,7 @@ function pintarCfgAgente(){
       <div class="g2"><input type="text" id="agRepar" value="${escapeHtml(c.pase_reparticion||"")}"><input type="text" id="agSector" value="${escapeHtml(c.pase_sector||"")}"></div>
       <label class="lab">Motivo del pase</label><textarea id="agMotivo" rows="2">${escapeHtml(c.pase_motivo||"")}</textarea>
       <label class="chk"><input type="checkbox" id="agImp" ${c.imprimir?"checked":""}> Imprimir siempre el documento final</label>
-      <label class="chk"><input type="checkbox" id="agTadConf" ${c.tad_confirmar===false?"":"checked"}> TAD: frenar antes de enviar para que revise la notificación armada (recomendado)</label>
+      <label class="chk"><input type="checkbox" id="agTadConf" ${c.tad_confirmar===false?"":"checked"}> TAD: frenar antes de «Generar Notificación y enviar» para revisarla en la Ventana remota</label>
       <label class="lab">Planilla de agenda (link de Google Sheets)</label><input type="text" id="agXls" placeholder="https://docs.google.com/spreadsheets/…" value="${escapeHtml(c.agenda_excel||"")}">
       <label class="lab">Word de seguimiento (link de Drive)</label><input type="text" id="agDoc" placeholder="https://docs.google.com/document/…" value="${escapeHtml(c.agenda_word||"")}">
       <label class="lab">Firma del mail</label><textarea id="agFirma" rows="4">${escapeHtml(c.firma||"")}</textarea>

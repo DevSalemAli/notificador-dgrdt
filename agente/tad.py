@@ -274,37 +274,79 @@ def confirmar(page, t):
         pass
 
 
+RX_GENERADA = re.compile(r"generado correctamente la notificaci[oó]n.{0,80}?n[uú]mero\s+([A-Z]{2,6}-\d{4}-\d{5,9}-+GCABA-[A-Z0-9]+)",
+                         re.I | re.S)
+
+
+def notificacion_generada(page):
+    """Número de la notificación si GEDO ya muestra «Se ha generado correctamente la notificación y se le
+    ha asignado el número NOTIF-…» (por ejemplo, porque se tocó «Generar» a mano en la Ventana remota)."""
+    try:
+        txt = page.evaluate(
+            r"""() => [...document.querySelectorAll('div, span, td')].filter(e => {
+                  const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0;
+                }).map(e => e.innerText || '').filter(x => /generado correctamente la notificaci/i.test(x))
+                  .sort((a, b) => a.length - b.length)[0] || ''""")
+    except Exception:
+        return None
+    m = RX_GENERADA.search(txt or "")
+    return re.sub(r"-+", "-", m.group(1)).upper() if m else None
+
+
 def generar_y_enviar(page, conocidos, carpeta, t):
-    """4b) «Generar Notificación y enviar» (si pide firma: «Firmar con Certificado») → número → PDF."""
-    antes = gedo._numeros(page) | set(conocidos)
-    boton = page.locator("button:visible").filter(has_text=re.compile(r"^\s*Generar Notificaci.n y enviar\s*$")).first
-    boton.click()
-    t.anotar("TAD: «Generar Notificación y enviar»…")
-    fin = time.time() + 300
-    numero = None
-    firmado = False
-    while time.time() < fin and not numero:
-        page.wait_for_timeout(1500)
-        vs = gedo._ventanas(page)
-        if not firmado and any("Firmar con Certificado" in " ".join(v["botones"]) for v in vs):
-            if gedo._click_js(page, "", r"^Firmar con [Cc]ertificado"):
-                firmado = True
-                t.anotar("TAD: «Firmar con Certificado»…")
-            continue
-        for v in vs:
-            if re.search(r"(seguro|confirma|desea)", v["texto"], re.I) and any(b in ("Sí", "Si", "Aceptar") for b in v["botones"]):
-                t.anotar("TAD pregunta: " + v["texto"][:160])
-                gedo._click_js(page, v["titulo"] or "", r"^(Sí|Si|Aceptar)$")
-        textos = " ".join(v["texto"] for v in vs)
-        vistos = gedo._numeros(page) | {re.sub(r"-+", "-", m.group(0)) for m in gedo.RX_NUMERO.finditer(textos)}
-        nuevos = sorted(n for n in vistos - antes if not n.startswith("EX-"))
-        if nuevos:
-            numero = nuevos[0]
-            t.anotar("TAD dice: " + (textos[:220] or "(sin mensaje)"))
+    """4b) «Generar Notificación y enviar» (si pide firma: «Firmar con Certificado») → número → PDF.
+    Nunca la manda dos veces: si ya figura generada, usa ese número; si GEDO dice «Primero deberá
+    confirmar el contenido» (y no se generó nada), confirma de nuevo y reintenta una sola vez."""
+    numero = notificacion_generada(page)
+    if numero:
+        t.anotar(f"TAD: la notificación ya estaba generada ({numero}): no la vuelvo a enviar.")
+    reintento = False
+    while not numero:
+        antes = gedo._numeros(page) | set(conocidos)
+        boton = page.locator("button:visible").filter(has_text=re.compile(r"^\s*Generar Notificaci.n y enviar\s*$")).first
+        boton.click()
+        t.anotar("TAD: «Generar Notificación y enviar»…")
+        fin = time.time() + 300
+        firmado = False
+        pedir_confirmar = False
+        while time.time() < fin and not numero:
+            page.wait_for_timeout(1500)
+            numero = notificacion_generada(page)          # el cartel de «se ha generado correctamente»
+            if numero:
+                break
+            vs = gedo._ventanas(page)
+            if not firmado and any("Firmar con Certificado" in " ".join(v["botones"]) for v in vs):
+                if gedo._click_js(page, "", r"^Firmar con [Cc]ertificado"):
+                    firmado = True
+                    t.anotar("TAD: «Firmar con Certificado»…")
+                continue
+            for v in vs:
+                if re.search(r"(seguro|confirma|desea)", v["texto"], re.I) and any(b in ("Sí", "Si", "Yes", "Aceptar") for b in v["botones"]):
+                    t.anotar("TAD pregunta: " + v["texto"][:160])
+                    gedo._click_js(page, v["titulo"] or "", r"^(Sí|Si|Yes|Aceptar)$")
+            textos = " ".join(v["texto"] for v in vs)
+            vistos = gedo._numeros(page) | {re.sub(r"-+", "-", m.group(0)) for m in gedo.RX_NUMERO.finditer(textos)}
+            nuevos = sorted(n for n in vistos - antes if not n.startswith(("EX-", "RE-", "PV-", "IF-")))
+            if nuevos:
+                numero = nuevos[0]
+                t.anotar("TAD dice: " + (textos[:220] or "(sin mensaje)"))
+                break
+            errores = [v["texto"] for v in vs if re.search(r"(error|no se pudo|fall[oó])", v["texto"], re.I)]
+            if errores:
+                numero = notificacion_generada(page)
+                if numero:
+                    break
+                if re.search(r"confirmar el contenido", errores[-1], re.I) and not reintento:
+                    pedir_confirmar = True
+                    break
+                raise RuntimeError("TAD informó un error al generar la notificación: " + errores[-1][:200])
+        if numero or not pedir_confirmar:
             break
-        errores = [v["texto"] for v in vs if re.search(r"(error|no se pudo|fall[oó])", v["texto"], re.I)]
-        if errores:
-            raise RuntimeError("TAD informó un error al generar la notificación: " + errores[-1][:200])
+        # GEDO no tomó el «Confirmar» (y no generó nada): se confirma otra vez y se reintenta UNA vez
+        _mensajes(page, t)
+        reintento = True
+        t.anotar("TAD: GEDO pidió confirmar el contenido otra vez: confirmo y reintento.")
+        confirmar(page, t)
     _mensajes(page, t)
     if not numero:
         raise RuntimeError("No apareció el número de la notificación TAD: revisá en GEDO → Notificaciones "

@@ -29,6 +29,8 @@ class NoSePuedeAbrir(Exception):
 
 
 RX_LOGIN = re.compile(r"identidad-gcaba|cas-pr|cas\.buenosaires", re.I)
+SI = ("Sí", "Si", "SI", "SÍ", "Yes")          # SADE pregunta a veces en castellano y a veces en inglés
+RX_SI = r"^(Sí|Si|SI|SÍ|Yes)$"
 RX_ASIGNADA = re.compile(r"asignad|no se encuentra en su buz|adquir", re.I)
 
 
@@ -155,6 +157,23 @@ def _esperar_sesion(page, t, timeout_s=1800):
     raise RuntimeError("SADE no inició sesión a tiempo.")
 
 
+def _confirmar_si(page, t, rondas=3):
+    """Contesta que sí a las preguntas de SADE (ej. «Se ha adquirido la tarea… indique la operación que
+    desea realizar» Yes / No). Si quedan abiertas, tapan la pantalla y ningún clic llega."""
+    import navegador
+    hubo = False
+    for _ in range(rondas):
+        vs = [v for v in _ventanas(page) if any(b in SI for b in v["botones"])]
+        if not vs:
+            break
+        for v in vs:
+            t.anotar("SADE pregunta: " + v["texto"][:160] + " → Sí")
+            _click_js(page, v["titulo"], RX_SI)
+            hubo = True
+        navegador.pausa(page, 2)
+    return hubo
+
+
 def _tramitacion(page, ex):
     return page.locator(".z-window").filter(has_text=re.compile(r"Expediente:\s*" + re.escape(ex[:16]))).last
 
@@ -166,7 +185,7 @@ def _buscar(page, expediente, t):
     tipo, anio, numero, rep = partes(expediente)
     ex_txt = f"EX-{anio}-{numero}"
     caja = page.locator("input[placeholder*='número SADE']").first
-    caja.wait_for(state="visible", timeout=30000)
+    caja.wait_for(state="visible", timeout=20000)
     caja.fill(f"EX-{anio}-{numero}- -GCABA-{rep}")
     page.locator("button[title='Buscar']").first.click()
     fin = time.time() + 30
@@ -182,13 +201,31 @@ def _buscar(page, expediente, t):
     raise RuntimeError(f"No encontré {ex_txt} en SADE.")
 
 
+def _buscar_con_sesion(page, expediente, t):
+    """Abre Expediente Electrónico (esperando el login si hace falta) y busca el EX. A veces la página
+    carga y enseguida salta al login (la sesión venció en el medio): ahí se espera el login y se vuelve
+    a buscar. Devuelve (pestaña, fila del resultado)."""
+    import navegador
+    for intento in range(3):
+        page.goto(URL_EE, wait_until="domcontentloaded")
+        page = _esperar_sesion(page, t)
+        navegador.pausa(page, 1.5)
+        try:
+            return page, _buscar(page, expediente, t)
+        except NoExiste:
+            raise
+        except Exception:
+            if intento < 2 and (_es_login(page.url) or not _ee_listo(page)):
+                t.anotar("SADE pidió iniciar sesión de nuevo en el medio: espero y vuelvo a buscar.")
+                continue
+            raise
+
+
 def verificar(page, expediente, t):
-    """Comprueba que el EX exista en SADE, sin abrirlo ni tocarlo. Lanza NoExiste si no existe."""
-    page.goto(URL_EE, wait_until="domcontentloaded")
-    page = _esperar_sesion(page, t)
-    time.sleep(1.5)
-    _buscar(page, expediente, t)
-    return page
+    """Comprueba que el EX exista en SADE (solo lo busca: no lo abre ni lo adquiere).
+    Devuelve (pestaña, datos de la fila: Tarea/Estado, Usuario Anterior…). Lanza NoExiste si no existe."""
+    page, fila = _buscar_con_sesion(page, expediente, t)
+    return page, _leer_fila(fila)
 
 
 def _leer_fila(fila):
@@ -227,10 +264,7 @@ def abrir_expediente(page, expediente, t, info=None):
     import navegador
     tipo, anio, numero, rep = partes(expediente)
     ex_txt = f"EX-{anio}-{numero}"
-    page.goto(URL_EE, wait_until="domcontentloaded")
-    page = _esperar_sesion(page, t)
-    navegador.pausa(page, 2)
-    _buscar(page, expediente, t)     # NoExiste si el número está mal
+    page, _fila = _buscar_con_sesion(page, expediente, t)     # NoExiste si el número está mal
     def fila_visible():
         fin = time.time() + 30
         while time.time() < fin:
@@ -243,13 +277,18 @@ def abrir_expediente(page, expediente, t, info=None):
 
     fila_visible()
     time.sleep(3)   # la lista de resultados se vuelve a dibujar un instante después
-    info = _leer_fila(fila_visible())
+    fila_info = _leer_fila(fila_visible())
     vistas = set()
 
     def elegir(opcion):
         for _ in range(4):
+            _confirmar_si(page, t, rondas=1)      # una pregunta abierta taparía el clic
             fila = fila_visible()
-            fila.locator("a.z-combobox-button").first.click()
+            boton = fila.locator("a.z-combobox-button").first
+            try:
+                boton.click(timeout=8000)
+            except Exception:
+                boton.evaluate("b => b.click()")    # por código, aunque algo lo tape
             time.sleep(1.2)
             pop = page.locator(".z-combobox-popup.z-combobox-open")
             if pop.count():
@@ -264,7 +303,7 @@ def abrir_expediente(page, expediente, t, info=None):
         return False
 
     if not elegir("Tramitar"):
-        raise NoSePuedeAbrir(_motivo_no_abre(ex_txt, info, []) + (
+        raise NoSePuedeAbrir(_motivo_no_abre(ex_txt, fila_info, []) + (
             " Opciones que da SADE: " + ", ".join(sorted(vistas)) + "." if vistas else ""))
     adquirido = False
     for _ in range(3):
@@ -272,25 +311,19 @@ def abrir_expediente(page, expediente, t, info=None):
             t.anotar(f"SADE: expediente {ex_txt} abierto en Tramitación.")
             return _tramitacion(page, ex_txt)
         avisos = _cerrar_avisos(page, t)
-        # confirmaciones "¿Desea…?" → Sí
-        for v in _ventanas(page):
-            if any(b in ("Sí", "Si") for b in v["botones"]):
-                _click_js(page, v["titulo"], r"^(Sí|Si)$")
-                time.sleep(3)
+        _confirmar_si(page, t)                    # confirmaciones «¿Desea…?» → Sí / Yes
         if any(RX_ASIGNADA.search(a) for a in avisos):
             # en el buzón del grupo: «Adquirir» la toma. Si eso también falla, la tiene otro usuario.
             if adquirido or not elegir("Adquirir"):
-                raise NoSePuedeAbrir(_motivo_no_abre(ex_txt, info, avisos))
+                raise NoSePuedeAbrir(_motivo_no_abre(ex_txt, fila_info, avisos))
             adquirido = True
             if info is not None:
                 info["adquirido"] = True
-            for v in _ventanas(page):
-                if any(b in ("Sí", "Si") for b in v["botones"]):
-                    _click_js(page, v["titulo"], r"^(Sí|Si)$")
-                    time.sleep(3)
+            # «Se ha adquirido la tarea… indique la operación que desea realizar» → Yes (abre la tramitación)
+            _confirmar_si(page, t)
             avisos = _cerrar_avisos(page, t)
             if any(re.search(r"^\s*Error\b|no se puede", a, re.I) for a in avisos):
-                raise NoSePuedeAbrir(_motivo_no_abre(ex_txt, info, avisos))
+                raise NoSePuedeAbrir(_motivo_no_abre(ex_txt, fila_info, avisos))
             if not _tramitacion(page, ex_txt).count():
                 elegir("Tramitar")
         time.sleep(2)
@@ -312,8 +345,8 @@ def verificar_tramitable(page, expediente, t):
             x.click()
             navegador.pausa(page, 1.5)
             for v in _ventanas(page):                  # «¿Desea salir…?» → Sí
-                if any(b in ("Sí", "Si") for b in v["botones"]):
-                    _click_js(page, v["titulo"], r"^(Sí|Si)$")
+                if any(b in SI for b in v["botones"]):
+                    _click_js(page, v["titulo"], RX_SI)
                     navegador.pausa(page, 1.5)
     except Exception:
         pass
@@ -352,9 +385,9 @@ def vincular(page, win, numeros, t):
             win.get_by_text("Vincular Documentos", exact=True).first.click()
         time.sleep(3)
         for v in _ventanas(page):
-            if any(b in ("Sí", "Si") for b in v["botones"]):
+            if any(b in SI for b in v["botones"]):
                 t.anotar("SADE pregunta: " + v["texto"][:160])
-                _click_js(page, v["titulo"], r"^(Sí|Si)$")
+                _click_js(page, v["titulo"], RX_SI)
                 time.sleep(3)
         avisos = _cerrar_avisos(page, t)
         fin = time.time() + 20
@@ -471,9 +504,9 @@ def confirmar_pase(page, env, t):
         env.get_by_text("Realizar Pase", exact=True).first.click()
     time.sleep(3)
     for v in _ventanas(page):
-        if any(b in ("Sí", "Si") for b in v["botones"]):
+        if any(b in SI for b in v["botones"]):
             t.anotar("SADE pregunta: " + v["texto"][:160])
-            _click_js(page, v["titulo"], r"^(Sí|Si)$")
+            _click_js(page, v["titulo"], RX_SI)
             time.sleep(3)
     avisos = _cerrar_avisos(page, t)
     if any(re.search(r"(error|no se pudo|debe|obligatori)", a, re.I) for a in avisos):
