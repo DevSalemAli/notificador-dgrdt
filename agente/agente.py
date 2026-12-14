@@ -436,6 +436,12 @@ class Handler(BaseHTTPRequestHandler):
             _cerrar_sesiones(salvo=_huella(self.headers.get("X-Agente-Token", "")))
             return self._json({"ok": True})
         if ruta == "/api/trabajos":
+            if body.get("tipo") == "buscar_mails":
+                # antes de notificar: los destinatarios de los mails ya enviados de este expediente
+                if not ((body.get("caso") or {}).get("expediente") or "").strip():
+                    return self._json({"error": "falta el número de expediente"}, 400)
+                t = trabajos.crear({"tipo": "buscar_mails", "caso": body.get("caso") or {}})
+                return self._json({"id": t.id})
             if body.get("tipo") == "traer_re":
                 # antes de notificar: traer de SADE/GEDO la presentación (RE) que acompaña a la PV
                 if not ((body.get("caso") or {}).get("expediente") or "").strip():

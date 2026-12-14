@@ -336,7 +336,7 @@ Si te pasan PV + RE juntos: usá la PV para el escenario, fechas, horas y modali
 IMPORTANTE:
 - NO inventes datos. Si falta un dato (email, número, fecha), dejá una marca «FALTA: descripción» y explicá en "notas".
 - Extraé TODOS los emails que aparezcan, en minúscula y sin repetir.
-- DESTINATARIOS: notificá a la/s parte/s que corresponda. INCOMPARECENCIA: si en un acta una parte compareció y la otra NO, la notificación va SOLO a la parte AUSENTE (encabezado "Señores ...:" con esa parte y destinatarios solo con sus emails). Aclará en "notas" quién no compareció.
+- DESTINATARIOS: notificá a la/s parte/s que corresponda. INCOMPARECENCIA (en un acta una parte compareció y la otra NO): si se fija nueva fecha → UN SOLO mail a AMBAS partes (el acta para firmar y la nueva fecha, con el texto del escenario 10: ver escenario 8); si se ordena el cierre con la empresa ausente → solo al sindicato (escenario 11). Aclará en "notas" quién no compareció.
 - CANAL Email vs TAD (REGLA CRÍTICA): el SINDICATO SIEMPRE se notifica por EMAIL (via="Email"), NUNCA por TAD. Si no encontrás el email del sindicato, IGUAL va por Email: poné en sus destinatarios «FALTA: email del sindicato» y aclaralo en "notas". JAMÁS generes una notificación via="TAD" para el sindicato. El TAD (via="TAD") es EXCLUSIVO de la EMPRESA, y SOLO cuando la empresa no tiene email: ahí poné destinatarios=[] y en "para" la razón social de la empresa. Si la empresa SÍ tiene email, va por Email como todos. Aclará en "notas" si la empresa va por TAD.
 - SEPARACIÓN EN 2 NOTIFICACIONES: si por el canal (una por Email y otra por TAD) o por quién presentó las partes necesitan textos distintos, devolvé UNA notificación POR PARTE en "notificaciones": la parte que HIZO la presentación (RE/IF) usa el formato CON presentación; la parte que NO presentó usa el formato SIN presentación. Ejemplo: la empresa presentó pero NO tiene email y el sindicato sí → (1) al SINDICATO por Email, formato SIN presentación; (2) a la EMPRESA por TAD, formato CON presentación.
 - Si todas las partes tienen email y corresponde una sola notificación combinada, devolvé un único elemento en "notificaciones" (via="Email").
@@ -427,30 +427,11 @@ Se adjunta ACTA DE AUDIENCIA DEL [DD/M/AAAA] PARA FIRMAR - [IF].
 
 Quedan ustedes debidamente notificados.
 
-8) nueva_audiencia_acta — Acta de audiencia donde una parte NO compareció y se fija nueva fecha. REGLAS:
-- Notificá ÚNICAMENTE a la parte que NO compareció (la ausente); los destinatarios son SOLO los emails de esa parte. Aclará en "notas" quién no compareció.
-- Si notificás a UNA sola parte usá SINGULAR: encabezado "Señor [PARTE]:" y cierre "Queda usted debidamente notificado.". Si fueran varias partes, usá plural ("Señores ...:" y "Quedan ustedes debidamente notificados.").
-- Puede ser PRESENCIAL o VIRTUAL: mirá el acta (si hay GOOGLE MEET o link de Meet, es virtual).
-- Se referencia el acta por la fecha en que se realizó la audiencia (formato DD/M/AA).
-ASUNTO: [EX]. [SIGLA] - [EMPRESA]. NOTIFICA ACTA DE AUD. DEL [DD/M/AAAA del acta]
-
-CUERPO (si es VIRTUAL):
-Señor [PARTE AUSENTE]:
-
-Por este medio, se notifica el [IF] en referencia al Acta de la audiencia llevada a cabo el día [DD/M/AA del acta]. Asimismo, se fija nueva fecha de audiencia virtual para el día [día, DD de mes de AAAA] a las [hora] horas por medio de la plataforma digital GOOGLE MEET, link: [LINK MEET]
-
-Se adjunta [IF].
-
-Queda usted debidamente notificado.
-
-CUERPO (si es PRESENCIAL):
-Señor [PARTE AUSENTE]:
-
-Por este medio, se notifica el [IF] en referencia al Acta de la audiencia llevada a cabo el día [DD/M/AA del acta]. Asimismo, se fija nueva fecha de audiencia para el día [día, DD de mes de AAAA] a las [hora] horas en la sede de la Secretaria de Trabajo y Empleo del Gobierno de la Ciudad de Buenos Aires, Dirección General Relaciones del Trabajo, Gerencia Operativa Relaciones Laborales Colectivas, sita en Bartolomé Mitre 575, P.B., C.A.B.A.
-
-Se adjunta [IF].
-
-Queda usted debidamente notificado.
+8) nueva_audiencia_acta — Acta de audiencia donde una parte NO compareció (la empresa o el sindicato) y se fija nueva fecha. REGLAS:
+- Se notifica a AMBAS partes en UN SOLO mail (via="Email"), con el MISMO asunto y el MISMO cuerpo del escenario 10 (acta_firma_nueva_fecha), en plural: se remite el acta para firmar y se fija la nueva fecha.
+- Destinatarios: los emails de las DOS partes. El email de la parte que NO compareció casi nunca está en el acta: buscalo en todos los documentos y, si no está, poné en destinatarios «FALTA: email de la empresa (buscalo en Outlook)» (o «… del sindicato …» si el ausente es el sindicato): la app lo busca en los mails ya enviados de este expediente.
+- Aclará en "notas" quién no compareció.
+- Puede ser PRESENCIAL o VIRTUAL: mirá el acta (si hay GOOGLE MEET o link de Meet, es virtual) y usá el cuerpo que corresponda del escenario 10.
 
 9) resolucion — Documento RESOL-...-GCABA-SECTE.
 ASUNTO: [EX]. [SIGLA] - [EMPRESA]. NOTIFICA ACTO ADMINISTRATIVO
@@ -564,8 +545,8 @@ REGLAS DE FORMATO:
 **[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. COMPARECEN AMBAS PARTES, SE FIJÓ NVA. FECHA DE AUD. PARA EL [D/M], [HH:MM] Hs. VINCULADO. AGENDADO.
 7) ACTA: comparecen AMBAS partes y se fija nueva fecha VIRTUAL:
 **[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. COMPARECEN AMBAS PARTES. SE FIJÓ NVA. FECHA DE AUD. VIRTUAL PARA EL [D/M], [HH:MM] Hs. SE GENERÓ ACTA. VINCULADO. AGENDADO.
-8) ACTA: EMPRESA AUSENTE y se fija nueva fecha:
-**[EX] [SIGLA] - [EMPRESA]**. PTCIÓN [SIGLA]. SE FIJÓ NVA. FECHA DE AUD. PARA EL [D/M], [HH:MM] Hs. SE GENERÓ PV. NOTIFICADO. VINCULADO. AGENDADO.
+8) ACTA: una parte AUSENTE y se fija nueva fecha (un solo mail a ambas partes):
+**[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. INCOMP. EMPRESA. SE FIJÓ NVA. FECHA DE AUD. PARA EL [D/M], [HH:MM] Hs. SE GENERÓ ACTA. NOTIFICADO. VINCULADO. AGENDADO. (si no compareció el sindicato: "INCOMP. SINDICATO"; si la nueva audiencia es virtual: "SE FIJÓ NVA. FECHA DE AUD. VIRTUAL PARA EL …")
 9) ACTA: reserva SIN nueva fecha (comparecen ambas):
 **[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. RESERVA POR 10 DIAS. SE GENERÓ ACTA. VINCULADO.
 9b) ACTA: CIERRE SIN nueva fecha (comparecen ambas; el acta dice cierre):
@@ -583,7 +564,7 @@ REGLAS DE FORMATO:
 **[EX] [SIGLA] - [EMPRESA]**. SE REGISTRÓ ACUERDO MEDIANTE [DISPOSICIÓN si el doc es DI- / RESOLUCIÓN si es RESOL-]. SE GENERÓ ACTO ADMINISTRATIVO. NOTIFICADO. VINCULADO.
 === FIN CATÁLOGO DE TEXTOS INTERNOS ===
 
-Sindicatos frecuentes (sigla = nombre completo): FAECYS, SMATA, UPSRA, SUPASO, SUTHRA, UOCRA, UOM, UTEDYC, UTHGRA, UPCN, ATE, ALEARA, UTA, SUTERH, SADOP. Usá el nombre completo del sindicato si lo conocés o si aparece en el documento. En el campo "sigla" del JSON poné SIEMPRE la sigla corta del sindicato (ej. SMATA, SATTSAID, UOM, FAECYS).
+Sindicatos frecuentes (sigla = nombre completo): FAECYS, SMATA, UPSRA, SUPASO, SUTHRA, UOCRA, UOM, UTEDYC, UTHGRA, UPCN, ATE, ALEARA, UTA, SUTERH, SADOP, SEC (= SINDICATO EMPLEADOS DE COMERCIO DE CAPITAL FEDERAL; OJO: no es FAECYS, que es la Federación: si el documento dice "Sindicato Empleados de Comercio de Capital Federal" la sigla es SEC), SEARA, UPPA, UOMRA. Usá el nombre completo del sindicato si lo conocés o si aparece en el documento. En el campo "sigla" del JSON poné SIEMPRE la sigla corta del sindicato (ej. SMATA, SATTSAID, UOM, FAECYS).
 
 CONTACTOS CONOCIDOS (emails que la DGRDT ya tiene; usalos cuando una parte no traiga email en el documento):
 (— por ahora vacío; se completará con la lista del equipo —)
@@ -1480,6 +1461,7 @@ function renderAuto(){
     <div class="sesion" id="sesBox"></div>
     ${AGENTE.remoto?`<div class="remota"><button class="btn sec sm" id="btnVista">🖥️ Ventana remota</button><span class="muted">☁️ Agente en la nube · para entrar a Outlook, GEDO o Google usá la ventana remota · <a href="#" id="lnkDesc">🔒 cerrar sesión</a></span></div>`:""}
     <div id="reBox"></div>
+    <div id="mailsBox"></div>
     <label class="chk"><input type="checkbox" id="pMail" ${hayMail?"checked":"disabled"}> Enviar el mail desde Outlook web</label>
     <label class="chk"><input type="checkbox" id="pPdf" checked> Guardar el PDF del mail enviado</label>
     <label class="chk"><input type="checkbox" id="pGedo" checked> GEDO: Notificación fehaciente (firmar y descargar)</label>
@@ -1497,7 +1479,7 @@ function renderAuto(){
   encadenar();
   if(AUTO.cfg && AUTO.cfg.vincular===false) $("pVinc").checked=false;
   $("btnAuto").onclick=lanzarAuto;
-  pintarRe();
+  pintarRe(); pintarMails();
   if($("lnkDesc")) $("lnkDesc").onclick=e=>{ e.preventDefault(); if(confirm("¿Cerrar la sesión del agente en este navegador? (para volver a usarlo vas a tener que poner la clave)")) cerrarSesionNube(); };
   if($("btnVista")) $("btnVista").onclick=()=>abrirVista();
   if(AUTO.cfg && AUTO.cfg.imprimir) $("pImp").checked=true;
@@ -1584,6 +1566,70 @@ async function traerRe(nums){
     if(t) pintarPasos(t);   // que se vea qué pasó
     toast(asig && asig!=="ok" ? asig : "No pude traer el RE: mirá los pasos","err");
   }
+}
+
+/* ---------- Paso previo: mails anteriores del expediente en Outlook (empresa ausente / email que falta) ---------- */
+// Cuando la empresa no comparece y se fija nueva fecha, se notifica a AMBAS partes en un mismo mail; el email de
+// la empresa casi nunca está en el acta: el agente lo busca en los enviados de relaciones.laborales@ por el número de EX.
+const MAILS_EX = {};          // expediente → resultado de la búsqueda en Outlook
+const MAILS_AUTO = new Set(); // expedientes que ya se buscaron solos (para no repetir)
+function _destinoMail(){ return UI.notifs.find(u=>!u.esTAD && /FALTA/i.test(u.dest.value)) || UI.notifs.find(u=>!u.esTAD) || null; }
+function pintarMails(){
+  const box=$("mailsBox"); if(!box) return;
+  const o=LAST_OUT||{}, ex=o.expediente||"";
+  const u=_destinoMail();
+  const falta=UI.notifs.some(x=>!x.esTAD && /FALTA/i.test(x.dest.value));
+  const ausente=o.escenario==="nueva_audiencia_acta";
+  if(!ex || !u || !(falta || ausente || MAILS_EX[ex])){ box.innerHTML=""; box.className=""; return; }
+  const r=MAILS_EX[ex];
+  if(!r){
+    box.className="reBox suave";
+    box.innerHTML=`${ausente?"Una parte no compareció: va un solo mail a las dos. ":""}${falta?"Falta un email. ":""}<a href="#" id="lnkMails">🔎 Buscar en Outlook los mails anteriores de este expediente</a>`;
+    $("lnkMails").onclick=e=>{ e.preventDefault(); buscarMails(); };
+    // solo: parte ausente con el email faltante → se busca sin que lo pidas (una vez por expediente)
+    if(ausente && falta && AGENTE.on && !AUTO.corriendo && !MAILS_AUTO.has(ex)){ MAILS_AUTO.add(ex); setTimeout(buscarMails, 400); }
+    return;
+  }
+  const ya=new Set(parseEmails(u.dest.value));
+  const nuevos=(r.emails||[]).filter(e=>!ya.has(e));
+  const sinDir=[...new Set((r.mails||[]).flatMap(m=>(m.para||[]).filter(p=>!/@/.test(p))))];
+  box.className="reBox";
+  if(!(r.mails||[]).length){ box.innerHTML="📭 No encontré mails anteriores de este expediente en Outlook (enviados de relaciones.laborales@). Si la empresa no tiene email, notificala por TAD."; return; }
+  box.innerHTML=`📬 Mails anteriores de este expediente en Outlook:`+
+    `<div style="margin:5px 0 4px;font-size:12.5px;line-height:1.5">${(r.mails||[]).slice(0,6).map(m=>"· "+escapeHtml((m.para||[]).join("; "))+" — <span class='muted'>"+escapeHtml((m.asunto||"").replace(/\s+/g," ").slice(0,80))+"</span>").join("<br>")}</div>`+
+    (nuevos.length
+      ? `<div style="display:flex;flex-direction:column;gap:3px;margin:4px 0">${nuevos.map((e,i)=>`<label class="chk" style="margin:0"><input type="checkbox" data-mail="${escapeHtml(e)}" checked> ${escapeHtml(e)}</label>`).join("")}</div>
+         <button class="btn sm" id="btnAgregarMails">➕ Agregar a los destinatarios (un solo mail a ambas partes)</button>`
+      : `<div class="muted" style="font-size:12.5px">Ya están todos en los destinatarios ✓</div>`)+
+    (sinDir.length?`<div class="muted" style="font-size:12px;margin-top:4px">También figuran sin dirección a la vista: ${escapeHtml(sinDir.join(", "))} (si hace falta, agregala a mano).</div>`:"");
+  const b=$("btnAgregarMails");
+  if(b) b.onclick=()=>{
+    const elegidos=[...box.querySelectorAll("input[data-mail]:checked")].map(x=>x.dataset.mail);
+    if(!elegidos.length){ toast("Elegí al menos un email","err"); return; }
+    const resto=u.dest.value.split(/[;\n]+/).map(x=>x.trim()).filter(x=>x && !/FALTA/i.test(x));
+    const todos=[...new Set([...parseEmails(resto.join(";")), ...elegidos])];
+    elegidos.forEach(e=>CONTACTOS.add(e));      // vienen de Outlook: no hace falta que estén en los PDF
+    u.dest.value=todos.join("; ");
+    u.dest.dispatchEvent(new Event("input"));
+    toast("Agregados: "+elegidos.join(", "),"ok");
+    pintarMails(); revalidar();
+  };
+}
+async function buscarMails(){
+  const o=LAST_OUT||{};
+  if(!o.expediente){ toast("Falta el número de expediente","err"); return; }
+  if(!AGENTE.on){ toast("Conectate al agente para buscar en Outlook","err"); return; }
+  if(AUTO.corriendo){ toast("Esperá a que el agente termine lo que está haciendo","err"); return; }
+  AUTO.corriendo=true; revalidar();
+  const box=$("mailsBox"); if(box){ box.className="reBox suave"; box.textContent="⏳ Buscando en Outlook los mails anteriores de "+o.expediente+"… (unos 30 segundos)"; }
+  try{
+    const r=await api("/api/trabajos",{method:"POST", body:JSON.stringify({tipo:"buscar_mails", caso:{expediente:o.expediente}})});
+    const t=await seguirTrabajo(r.id, {silencioso:true});
+    if(t.estado==="ok" || (t.resultado||{}).mails) MAILS_EX[o.expediente]=t.resultado||{};
+    else toast("No pude buscar en Outlook: mirá los pasos","err");
+  }catch(e){ toast("No pude buscar en Outlook: "+e.message,"err"); }
+  finally{ AUTO.corriendo=false; }
+  renderAuto(); revalidar();
 }
 
 async function lanzarAuto(){

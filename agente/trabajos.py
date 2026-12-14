@@ -731,6 +731,27 @@ def _ejecutar_traer_re(t, pw_estado):
         t.set_paso(p_bajar, "error", "No pude descargar " + ", ".join(pedidos) + " (mirá la Ventana remota)")
 
 
+def _ejecutar_buscar_mails(t, pw_estado):
+    """ANTES de notificar (empresa que no compareció, o un email que falta): busca en Outlook los mails
+    ya enviados de este expediente y devuelve sus destinatarios, para notificar a todos en un solo mail."""
+    import outlook
+    cfg = config.cargar()
+    ex = ((t.datos.get("caso") or {}).get("expediente") or "").strip()
+    if not ex:
+        raise RuntimeError("Falta el número de expediente.")
+    p = t.paso("buscar_mails", "Buscar en Outlook los mails anteriores del expediente")
+    t.set_paso(p, "corriendo")
+    mails = outlook.buscar_mails_previos(pw_estado["pagina"]("outlook"), ex, cfg, t)
+    emails = list(dict.fromkeys(e for m in mails for e in m["emails"]))
+    t.resultado["mails"] = mails
+    t.resultado["emails"] = emails
+    if mails:
+        t.set_paso(p, "ok", f"{len(mails)} mail/s anterior/es · " + (", ".join(emails) or "sin direcciones a la vista"))
+    else:
+        t.set_paso(p, "ok", "No hay mails anteriores de este expediente en los enviados de " +
+                   (cfg.get("remitente") or "relaciones.laborales@"))
+
+
 def iniciar_trabajador():
     hilo = threading.Thread(target=_bucle, name="trabajador", daemon=True)
     hilo.start()
@@ -804,6 +825,8 @@ def _bucle():
         try:
             if t.datos.get("tipo") == "traer_re":
                 _ejecutar_traer_re(t, estado)
+            elif t.datos.get("tipo") == "buscar_mails":
+                _ejecutar_buscar_mails(t, estado)
             else:
                 _ejecutar(t, estado)
             errores = [p for p in t.pasos if p["estado"] == "error"]

@@ -85,6 +85,79 @@ def _esperar_sesion(page, t, timeout_s=900):
     raise RuntimeError("Outlook no inició sesión a tiempo.")
 
 
+RX_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+
+
+def buscar_mails_previos(page, expediente, cfg, t, maximo=15):
+    """Busca el número del expediente en «Elementos enviados» del buzón compartido (relaciones.laborales@):
+    ahí quedan TODAS las notificaciones, las de la app y las hechas a mano. Devuelve los mails encontrados
+    con sus destinatarios. Solo lee la lista de resultados: no abre ni marca ningún mail."""
+    import navegador
+    m = re.search(r"EX-\d{4}-0*(\d{5,9})", expediente or "", re.I)
+    if not m:
+        raise RuntimeError(f"No entiendo el número de expediente «{expediente}».")
+    numero = m.group(1).zfill(8)
+    buzon = ((cfg.get("remitente") or "relaciones.laborales@").split("@")[0]).strip().lower()
+    base = _base(page) if "outlook" in (page.url or "") else OWA
+    page.goto(base + "/mail/", wait_until="domcontentloaded")
+    _esperar_sesion(page, t)
+    nodo = page.locator("[role=treeitem]").filter(has_text=re.compile(re.escape(buzon), re.I)).first
+    nodo.wait_for(state="visible", timeout=40000)
+    marcar = r"""(buzon) => {
+      const items = [...document.querySelectorAll('[role=treeitem]')];
+      items.forEach(e => e.removeAttribute('data-notif-enviados'));
+      const i = items.findIndex(e => (e.innerText || '').toLowerCase().includes(buzon));
+      if (i < 0) return -2;
+      for (let j = i + 1; j < items.length; j++) {
+        const tx = (items[j].innerText || '').trim();
+        if (/@/.test(tx)) break;                                  // empieza otro buzón
+        if (/Elementos enviados|Sent Items/i.test(tx)) { items[j].setAttribute('data-notif-enviados', '1'); return j; }
+      }
+      return -1;
+    }"""
+    if page.evaluate(marcar, buzon) < 0:          # el buzón compartido está cerrado: se abre
+        nodo.click()
+        navegador.pausa(page, 2)
+        if page.evaluate(marcar, buzon) < 0:
+            raise RuntimeError(f"No encontré «Elementos enviados» de {buzon}@ en Outlook.")
+    page.locator("[data-notif-enviados='1']").first.click()
+    navegador.pausa(page, 2.5)
+    caja = page.locator("#topSearchInput, input[aria-label*='Buscar'], input[placeholder*='Buscar']").first
+    caja.wait_for(state="visible", timeout=20000)
+    caja.click()
+    caja.fill(numero)
+    caja.press("Enter")
+    # resultados: filas de la lista, o el aviso de que no hay nada
+    fin = time.time() + 25
+    etiquetas = []
+    while time.time() < fin:
+        navegador.pausa(page, 1.5)
+        items = page.locator("[role=option]")
+        etiquetas = [items.nth(i).get_attribute("aria-label") or "" for i in range(min(items.count(), maximo))]
+        etiquetas = [e for e in etiquetas if numero in e.replace("-", "")]
+        if etiquetas:
+            navegador.pausa(page, 1.5)          # que termine de llegar la lista
+            items = page.locator("[role=option]")
+            etiquetas = [items.nth(i).get_attribute("aria-label") or "" for i in range(min(items.count(), maximo))]
+            etiquetas = [e for e in etiquetas if numero in e.replace("-", "")]
+            break
+        if page.get_by_text(re.compile(r"No (encontramos|se encontr|hay) (nada|resultados)", re.I)).count():
+            break
+    mails = []
+    for e in etiquetas:
+        e = re.sub(r"\s+", " ", e).strip()
+        e = re.sub(r"^((Tiene datos adjuntos|No leído|Marcado|Importancia alta|Respondido|Reenviado)\s*)+", "", e, flags=re.I)
+        i = e.upper().find("EX-")
+        para = e[:i] if i > 0 else ""
+        resto = e[i:] if i > 0 else e
+        emails = [x.lower() for x in RX_EMAIL.findall(para)]
+        mails.append({"para": [x.strip() for x in para.split(";") if x.strip()],
+                      "emails": [x for x in dict.fromkeys(emails) if not x.endswith("buenosaires.gob.ar")],
+                      "asunto": resto[:170]})
+    t.anotar(f"Outlook: {len(mails)} mail/s enviado/s con {numero} en {buzon}@")
+    return mails
+
+
 def _base(page):
     m = re.match(r"(https://outlook\.[^/]+)", page.url or "")
     return m.group(1) if m else OWA
