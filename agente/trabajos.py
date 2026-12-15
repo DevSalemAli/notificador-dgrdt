@@ -51,10 +51,11 @@ class Trabajo:
         self.pregunta = None            # lo que el agente le pregunta al usuario (se ve en la web)
         self.respuesta = None
         self._evento = threading.Event()
+        self.latido = None              # aviso a SADE de que seguimos acá, mientras se espera una respuesta
         caso = datos.get("caso") or {}
         nombre = "{} {} {} - {}".format(
             self.creado.strftime("%Y-%m-%d %H%M"),
-            caso.get("expediente") or "SIN-EX",
+            caso.get("expediente") or {"abrir_expediente": "APERTURA", "datos_sindicato": "SINDICATO"}.get(datos.get("tipo"), "SIN-EX"),
             caso.get("sigla") or caso.get("sindicato") or "",
             caso.get("empresa") or "",
         )
@@ -101,21 +102,28 @@ class Trabajo:
                     p["estado"] = "corriendo"
                     p["detalle"] = ""
 
-    def preguntar(self, p, texto, campo=None, valor="", botones=None, timeout_s=3600):
+    def preguntar(self, p, texto, campo=None, valor="", botones=None, timeout_s=3600, opcional=False):
         """Frena el paso y le pregunta algo al usuario en la web. Devuelve su respuesta (dict con
-        'accion' y, si hay campo, su valor). Mientras espera, el paso se ve con ✋."""
+        'accion' y, si hay campo, su valor; `opcional`: el campo puede quedar vacío). Mientras espera,
+        el paso se ve con ✋."""
         with _LOCK:
             self.respuesta = None
             self._evento.clear()
-            self.pregunta = {"paso": p["clave"], "texto": texto, "campo": campo, "valor": valor,
+            self.pregunta = {"paso": p["clave"], "texto": texto, "campo": campo, "valor": valor, "opcional": opcional,
                              "botones": botones or [{"accion": "seguir", "texto": "Seguir"}]}
             p["estado"] = "esperando"
             p["detalle"] = texto
         self.anotar("✋ " + texto)
-        fin = time.time() + timeout_s
+        fin, aviso = time.time() + timeout_s, time.time() + 240
         while not self._evento.wait(1):
             if self.cancelar or time.time() > fin:
                 break
+            if self.latido and time.time() > aviso:        # que SADE no cierre la sesión mientras contestás
+                aviso = time.time() + 240
+                try:
+                    self.latido()
+                except Exception:
+                    pass
         with _LOCK:
             r = dict(self.respuesta or {})
             self.pregunta = None
@@ -757,6 +765,346 @@ def _ejecutar_buscar_mails(t, pw_estado):
                    (cfg.get("remitente") or "relaciones.laborales@"))
 
 
+# ---------------------------------------------------------------------------
+def _numero_sade(texto, tipo="", reparticion="DGRDT"):
+    """Número SADE escrito a mano → 'RE-2026-01234567-GCABA-DGRDT' (o "" si no se entiende o es de otro tipo)."""
+    import expediente
+    try:
+        n = expediente.normalizar(texto, reparticion)
+    except ValueError:
+        return ""
+    return n if not tipo or n.startswith(tipo + "-") else ""
+
+
+def _pedir_numero(t, p, texto, campo, tipo, botones, valor="", opcional=False):
+    """Pregunta con un campo para escribir un número SADE. Si elige «seguir», insiste hasta que el número sirva
+    (nunca se toma un número mal escrito como si no hubiera ninguno). Devuelve (acción, número)."""
+    pregunta = texto
+    while True:
+        r = t.preguntar(p, pregunta, campo=campo, valor=valor, botones=botones, opcional=opcional)
+        if r.get("accion") != "seguir":
+            return r.get("accion"), ""
+        escrito = (r.get(campo) or "").strip()
+        n = _numero_sade(escrito, tipo)
+        if n or (opcional and not escrito):
+            return "seguir", n
+        valor = escrito
+        pregunta = f"«{escrito[:40]}» no es un número {tipo} válido (ej.: {tipo}-2026-01234567-GCABA-DGRDT). " + texto
+
+
+def _ejecutar_abrir_expediente(t, pw_estado):
+    """Abre un expediente con la presentación de un sindicato (los datos ya los revisó el usuario en la web):
+    GEDO (DOCPJ → RE) → Caratular Externo + Datos de Control (EX) → vincular el RE y pase."""
+    import apertura
+    import expediente
+    import sindicatos
+    cfg = config.cargar()
+    d = t.datos.get("datos") or {}
+    pasos = t.datos.get("pasos") or {}
+    prueba = bool(t.datos.get("prueba")) or bool(cfg.get("modo_prueba"))
+    sigla, empresa = (d.get("sigla") or "").strip(), (d.get("empresa_nombre") or "").strip()
+    re_num = _numero_sade(t.datos.get("re"), "RE")
+    ex = _numero_sade(t.datos.get("expediente"), "EX")
+
+    p_arch = t.paso("archivos", "Preparar la presentación")
+    p_gedo = t.paso("gedo", "GEDO: subir y firmar la presentación (RE)")
+    p_car = t.paso("caratula", "SADE: caratular el expediente (EX)")
+    p_vin = t.paso("vincular", "SADE: tramitar, vincular el RE y hacer el pase")
+
+    if prueba:
+        t.resultado["prueba"] = True
+
+    def publicar():
+        t.resultado["re"], t.resultado["ex"] = re_num, ex
+        t.resultado["texto"] = apertura.texto_apertura(ex, re_num, sigla, empresa, d.get("motivo"))
+
+    def frenar(p):
+        """La primera vez (apertura_confirmar) se frena antes de cada paso que no se puede deshacer."""
+        textos = {
+            "firmar": ("La presentación quedó lista en GEDO ({}). Mirala en la Ventana remota: ¿la firmo?", "✍️ Firmar"),
+            "caratular": ("La carátula quedó completa ({}). Mirala en la Ventana remota: ¿genero el expediente? "
+                          "(al apretar «Caratular» SADE lo crea)", "📂 Caratular"),
+            "datos_control": ("Los Datos de Control quedaron completos ({}). Miralos en la Ventana remota: ¿los guardo?",
+                              "💾 Guardar"),
+        }
+
+        def f(paso, resumen):
+            if not cfg.get("apertura_confirmar", True):
+                return
+            texto, boton = textos[paso]
+            botones = [{"accion": "seguir", "texto": boton}]
+            if paso != "datos_control":                     # ahí el expediente ya existe: no se puede cancelar
+                botones.append({"accion": "cancelar", "texto": "Cancelar"})
+            if t.preguntar(p, texto.format(resumen), botones=botones).get("accion") == "cancelar":
+                t.cancelar = True
+                raise Cancelado("Cancelado antes de " + {"firmar": "firmar", "caratular": "caratular"}[paso])
+        return f
+
+    # 1) la presentación (un solo PDF) y qué se hizo ya con ella
+    t.set_paso(p_arch, "corriendo")
+    publicar()
+    rutas = list(dict.fromkeys(_guardar_archivos(t).values()))
+    t.resultado["carpeta"] = t.carpeta
+    h, pdf, caratulado, firmando = apertura.clave_registro(rutas, re_num), "", False, False
+    if rutas:
+        fecha = re.sub(r"\D+", "-", d.get("fecha_presentacion") or "").strip("-")
+        pdf = apertura.pdf_unico(rutas, t.carpeta, limpiar_nombre(f"Presentacion {sigla} {fecha}".strip(), 60) + ".pdf")
+    if h:
+        previo = {} if prueba else apertura.registro(h)
+        # (si la web ya mandó esos mismos números, es la continuación: no hay nada que preguntar)
+        if ((previo.get("re") or re_num) != re_num or (previo.get("ex") or ex) != ex
+                or (previo.get("firmando") and not (previo.get("re") or re_num))
+                or (previo.get("caratulado") and not (previo.get("ex") or ex))
+                or (previo.get("vinculado") and pasos.get("vincular", True))):
+            hecho = " · ".join(x for x in (previo.get("re") or (
+                "se mandó a firmar en GEDO (sin número anotado)" if previo.get("firmando") else ""), previo.get("ex") or (
+                "se apretó «Caratular» (sin número anotado)" if previo.get("caratulado") else ""),
+                "vinculado y con el pase hecho" if previo.get("vinculado") else "") if x)
+            r = t.preguntar(p_arch, f"Con esta misma presentación ya se trabajó el {previo.get('cuando')}: {hecho}. "
+                                    "¿Sigo solo con lo que falta? (así no se crea otro expediente)", botones=[
+                {"accion": "retomar", "texto": "Sí, solo lo que falta"},
+                {"accion": "todo", "texto": "No, hacer todo de nuevo"},
+                {"accion": "cancelar", "texto": "Cancelar"}])
+            if r.get("accion") == "cancelar":
+                t.cancelar = True
+                raise Cancelado("Cancelado (esta presentación ya se había trabajado)")
+            if r.get("accion") == "retomar":
+                re_num, ex = re_num or previo.get("re") or "", ex or previo.get("ex") or ""
+                caratulado = bool(previo.get("caratulado")) and not ex
+                firmando = bool(previo.get("firmando")) and not re_num
+                if previo.get("vinculado"):
+                    pasos = dict(pasos, vincular=False)
+                publicar()
+            else:
+                apertura.anotar_registro(h, nuevo=True)
+    if not prueba:
+        apertura.anotar_registro(h, sigla=sigla, empresa=empresa, **({"re": re_num} if re_num else {}))
+        if sigla and apertura.cuit_valido(d.get("sindicato_cuit")):
+            # la libreta: son los datos que el usuario acaba de revisar
+            sindicatos.guardar(sigla, {"nombre": d.get("sindicato_nombre"), "cuit": d.get("sindicato_cuit"),
+                                       "domicilio": d.get("sindicato_domicilio"), "correo": d.get("sindicato_correo"),
+                                       "telefono": d.get("sindicato_telefono")}, "revisado en una apertura")
+    t.set_paso(p_arch, "ok", os.path.basename(pdf) + (f" ({len(rutas)} PDF unidos)" if len(rutas) > 1 else "")
+               if pdf else "Sin PDF (la presentación ya está en GEDO)")
+
+    def falla(p, e):
+        t.anotar(traceback.format_exc()[-1500:])
+        _captura(pw_estado, t, p)
+
+    # 2) GEDO → RE
+    if re_num:
+        t.set_paso(p_gedo, "omitido", "Ya está en GEDO: " + re_num)
+    elif prueba or not pasos.get("gedo", True):
+        t.set_paso(p_gedo, "omitido", "Modo prueba: en GEDO no se genera nada" if prueba else "Sin subir a GEDO")
+    else:
+        t.set_paso(p_gedo, "corriendo")
+        if firmando:
+            _, re_num = _pedir_numero(t, p_gedo, "La vez pasada la presentación se mandó a firmar y no quedó anotado el "
+                                      "número. Fijate en GEDO (Avisos): si salió el RE, escribilo.", "documento", "RE", [
+                {"accion": "seguir", "texto": "Seguir con este RE"},
+                {"accion": "subir", "texto": "No se firmó: subirla de nuevo"}])
+        while not re_num:
+            t.revisar_cancelacion()
+            try:
+                re_num = apertura.presentacion(pw_estado["pagina"]("gedo"), d, pdf, t.carpeta, cfg, t, frenar(p_gedo),
+                                               al_firmar=lambda: apertura.anotar_registro(h, firmando=True))
+            except Cancelado:
+                t.set_paso(p_gedo, "error", "Cancelado")
+                raise
+            except Exception as e:
+                falla(p_gedo, e)
+                que, re_num = _pedir_numero(
+                    t, p_gedo, f"No pude terminar la presentación en GEDO: {str(e)[:260]} Podés reintentar o, si la "
+                               "firmaste vos, escribir el RE.", "documento", "RE", [
+                        {"accion": "reintentar", "texto": "🔄 Reintentar"},
+                        {"accion": "seguir", "texto": "Seguir con este RE"},
+                        {"accion": "cancelar", "texto": "Cancelar"}])
+                if que == "cancelar":
+                    t.cancelar = True
+                    t.set_paso(p_gedo, "error", str(e)[:300])
+                    raise Cancelado("Cancelado: la presentación no se subió a GEDO")
+        apertura.anotar_registro(h, re=re_num, firmando=False)
+        t.set_paso(p_gedo, "ok", re_num)
+    publicar()
+
+    # 3) Expediente Electrónico → EX
+    estado = {"caratulado": caratulado, "antes": {}}
+
+    def al_caratular():
+        estado["caratulado"] = True
+        apertura.anotar_registro(h, caratulado=True)
+
+    def al_numero(numero):
+        t.resultado["ex"] = numero
+        apertura.anotar_registro(h, ex=numero)
+
+    def no_se_creo():
+        estado["caratulado"] = False
+        apertura.anotar_registro(h, caratulado=False)
+
+    def pedir_ex(motivo):
+        """Se apretó «Caratular» pero falta el número (o terminar los Datos de Control a mano). Devuelve el EX, "" si lo
+        termina el usuario, o None si no se había creado (y entonces sí se puede caratular de nuevo)."""
+        valor = t.resultado.get("ex") or ""
+        buscar = estado["antes"] is not None                # ¿se sabe qué había antes en el buzón?
+        while True:
+            botones = [{"accion": "seguir", "texto": "Ya está: seguir con este expediente"},
+                       {"accion": "repetir", "texto": "No se creó: caratular de nuevo"},
+                       {"accion": "saltear", "texto": "Lo termino a mano"}]
+            if t.resultado.get("ex"):                       # SADE ya dio el número: seguro que existe
+                botones.pop(1)
+            que, n = _pedir_numero(t, p_car, motivo, "expediente", "EX", botones, valor=valor, opcional=buscar)
+            if que not in ("seguir", "repetir"):
+                return ""
+            if n:
+                return n
+            # dejó el campo vacío, o dice que no se creó: se busca en el Buzón de Tareas
+            seguros, otros = apertura.nuevos_en_buzon(pw_estado["pagina"]("expediente"), t, estado["antes"], d,
+                                                      intentos=1) if buscar else ([], [])
+            if len(seguros) == 1:                           # su carátula dice que es el de esta apertura
+                t.anotar(f"SADE: {seguros[0]} es el de esta apertura" + (" (sí se había creado)." if que == "repetir" else "."))
+                return seguros[0]
+            if que == "repetir" and not (seguros or otros):
+                return None
+            otros = seguros + otros
+            valor = otros[0] if otros else ""
+            motivo = (("Ojo: en" if que == "repetir" else "En") + " tu Buzón de Tareas apareció " + ", ".join(otros[:4])
+                      + ": confirmá cuál es el de esta apertura." if otros else
+                      "No encontré el número en tu Buzón de Tareas: escribí el expediente que generó SADE.")
+            if que == "repetir":                            # ya se le mostró lo que hay: si insiste, se le cree
+                buscar = False
+
+    if ex:
+        t.set_paso(p_car, "omitido", "Ya está caratulado: " + ex)
+    elif not prueba and not pasos.get("caratular", True):
+        t.set_paso(p_car, "omitido", "Sin caratular")
+    elif prueba:
+        t.set_paso(p_car, "corriendo")
+        try:
+            apertura.ensayar_caratula(pw_estado["pagina"]("expediente"), d, t)
+            t.set_paso(p_car, "ok", "Modo prueba: completé la carátula y la cancelé (no se creó ningún expediente)")
+        except Exception as e:
+            falla(p_car, e)
+            t.set_paso(p_car, "error", str(e)[:400])
+    else:
+        t.set_paso(p_car, "corriendo")
+        if caratulado:
+            estado["antes"] = None                          # no se sabe qué había en el buzón: hay que escribirlo
+            ex = pedir_ex("La vez pasada se apretó «Caratular» y no quedó anotado el número. Fijate en tu Buzón de "
+                          "Tareas de SADE y, si se creó, escribí el expediente:")
+            if ex is None:
+                no_se_creo()
+        while not ex and not estado["caratulado"]:
+            t.revisar_cancelacion()
+            try:
+                page = apertura.abrir_ee(pw_estado["pagina"]("expediente"), t)
+                estado["antes"] = apertura.buzon(page)
+                ex = apertura.caratular(page, d, t, estado["antes"], confirmar=frenar(p_car),
+                                        preguntar=lambda *a: t.preguntar(p_car, *a),
+                                        al_caratular=al_caratular, al_numero=al_numero)
+            except Cancelado:
+                t.set_paso(p_car, "error", "Cancelado")
+                raise
+            except Exception as e:
+                falla(p_car, e)
+                if estado["caratulado"] and not isinstance(e, apertura.NoCaratulo):
+                    ya = t.resultado.get("ex")
+                    ex = pedir_ex((f"SADE ya creó {ya}, pero no pude terminar los Datos de Control" if ya else
+                                   "Apreté «Caratular» (el expediente ya puede estar creado) y no pude terminar")
+                                  + f": {str(e)[:260]} Miralo en la Ventana remota: si faltan los Datos de Control, completalos "
+                                  "y guardalos, y tocá «Ya está» (si no ves el número, dejá el campo vacío y lo busco en tu "
+                                  "Buzón de Tareas).")
+                    if ex is not None:
+                        break
+                    no_se_creo()
+                    continue
+                if estado["caratulado"]:
+                    no_se_creo()                            # SADE la rechazó: no se creó nada
+                que, ex = _pedir_numero(
+                    t, p_car, f"No pude caratular: {str(e)[:300]} Todavía no se creó ningún expediente.", "expediente", "EX", [
+                        {"accion": "reintentar", "texto": "🔄 Reintentar"},
+                        {"accion": "seguir", "texto": "Lo caratulé yo: seguir con este EX"},
+                        {"accion": "saltear", "texto": "Lo termino a mano"}])
+                if que not in ("seguir", "reintentar"):
+                    break
+        if ex:
+            al_numero(ex)
+            if sigla and d.get("sindicato_domicilio"):      # en la libreta queda el domicilio como lo escribe SADE
+                sindicatos.guardar(sigla, {"domicilio": d["sindicato_domicilio"]}, ex)
+            t.set_paso(p_car, "ok", ex)
+        else:
+            con_re = f" con {re_num}" if re_num else ""      # no quedó hecho: no se puede dar por terminado
+            t.set_paso(p_car, "error", (
+                f"A mano: el expediente ya se creó. Completá sus Datos de Control y vinculale {re_num or 'el RE'} (o volvé a "
+                "tocar el botón de la web con su número y lo sigo yo)") if estado["caratulado"] else
+                "A mano: caratular el expediente" + con_re)
+    publicar()
+
+    # 4) tramitar + vincular el RE + pase de siempre
+    if prueba or not pasos.get("vincular", True):
+        t.set_paso(p_vin, "omitido", "Modo prueba: no se vincula ni se hace el pase" if prueba else
+                   "Ya estaba hecho" if ex and re_num and h and apertura.registro(h).get("vinculado") else "Sin vincular")
+    elif not (ex and re_num):
+        t.set_paso(p_vin, "omitido", "Falta " + ("el RE" if ex else "el expediente") + " para vincular")
+    else:
+        t.set_paso(p_vin, "corriendo")
+        esperas = 0
+        while True:
+            t.revisar_cancelacion()
+            try:
+                hechos = expediente.vincular_y_pase(pw_estado["pagina"]("expediente"), ex, [re_num], cfg, t)
+                apertura.anotar_registro(h, vinculado=True)
+                t.resultado["vinculados"] = hechos
+                t.set_paso(p_vin, "ok", f"Vinculado {', '.join(hechos)} · pase a {cfg.get('pase_reparticion')} / {cfg.get('pase_sector')}")
+                break
+            except Cancelado:
+                t.set_paso(p_vin, "error", "Cancelado")
+                raise
+            except Exception as e:
+                if isinstance(e, expediente.NoExiste) and estado["caratulado"] and esperas < 3:
+                    esperas += 1                            # recién creado: SADE tarda un momento en encontrarlo
+                    t.anotar(f"SADE todavía no encuentra {ex} (recién creado): espero y vuelvo a buscar.")
+                    time.sleep(10)
+                    continue
+                falla(p_vin, e)
+                r = t.preguntar(p_vin, f"No pude vincular o hacer el pase de {ex}: {str(e)[:260]}", botones=[
+                    {"accion": "reintentar", "texto": "🔄 Reintentar"},
+                    {"accion": "saltear", "texto": "Lo termino a mano"}])
+                if r.get("accion") != "reintentar":
+                    t.set_paso(p_vin, "error", f"A mano: vincular {re_num} en {ex} y hacer el pase")
+                    break
+
+    if not prueba and cfg.get("apertura_confirmar", True) and all(p["estado"] == "ok" for p in (p_gedo, p_car, p_vin)):
+        config.guardar({"apertura_confirmar": False})
+        t.anotar("Primera apertura completa: desde ahora va de corrido, sin frenar (se puede cambiar en ⚙️ Ajustes).")
+    with open(os.path.join(t.carpeta, "resumen.json"), "w", encoding="utf-8") as f:
+        json.dump({"caso": {"sigla": sigla, "empresa": empresa, "expediente": ex}, "tipo": "abrir_expediente", "datos": d,
+                   "pasos": t.pasos, "resultado": t.resultado, "log": t.log}, f, ensure_ascii=False, indent=2)
+
+
+def _ejecutar_datos_sindicato(t, pw_estado):
+    """Completa la libreta: busca el último expediente del sindicato en la planilla y lee su carátula en SADE
+    (solo lectura)."""
+    import sindicatos
+    cfg = config.cargar()
+    sigla = (t.datos.get("sigla") or "").strip()
+    p = t.paso("sindicato", f"Buscar los datos de {sigla} en sus expedientes anteriores")
+    t.set_paso(p, "corriendo")
+    os.makedirs(t.carpeta, exist_ok=True)
+    filas = sindicatos.leer_planilla(pw_estado["contexto"](), cfg.get("agenda_excel"))
+    exs = sindicatos.expedientes_de(filas, sigla)
+    if not exs:
+        t.set_paso(p, "error", f"No hay expedientes de {sigla} en la planilla: completá los datos a mano (quedan guardados para la próxima)")
+        return
+    _, d = sindicatos.traer_de_sade(pw_estado["pagina"]("expediente"), sigla, exs, t.carpeta, t)
+    if not d:
+        t.set_paso(p, "error", f"No encontré los datos de {sigla} en {', '.join(exs)}: completalos a mano (quedan guardados para la próxima)")
+        return
+    origen = d.pop("origen", "")
+    t.resultado["sindicato"] = sindicatos.guardar(sigla, d, origen)
+    t.set_paso(p, "ok", f"{sigla}: datos tomados de la carátula de {origen}")
+
+
 def iniciar_trabajador():
     hilo = threading.Thread(target=_bucle, name="trabajador", daemon=True)
     hilo.start()
@@ -765,6 +1113,7 @@ def iniciar_trabajador():
 
 def _bucle():
     from playwright.sync_api import sync_playwright
+    import gedo
     import navegador
 
     estado = {"pw": None, "browser": None, "ctx": None, "ultima": None}
@@ -809,11 +1158,10 @@ def _bucle():
 
     while True:
         try:
-            tid = _COLA.get(timeout=300)
+            tid = _COLA.get(timeout=240)
         except queue.Empty:
-            # cada 5 minutos sin trabajo: mantener viva la sesión de GEDO
+            # cada 4 minutos sin trabajo: mantener viva la sesión de SADE (desde la pestaña abierta)
             try:
-                import gedo
                 if navegador.chrome_activo() and not login_en_curso():
                     gedo.mantener_sesion(asegurar())
             except Exception:
@@ -827,11 +1175,16 @@ def _bucle():
             t.estado = "cancelado"
             continue
         t.estado = "corriendo"
+        t.latido = lambda: estado.get("ctx") and gedo.mantener_sesion(estado["ctx"])
         try:
             if t.datos.get("tipo") == "traer_re":
                 _ejecutar_traer_re(t, estado)
             elif t.datos.get("tipo") == "buscar_mails":
                 _ejecutar_buscar_mails(t, estado)
+            elif t.datos.get("tipo") == "abrir_expediente":
+                _ejecutar_abrir_expediente(t, estado)
+            elif t.datos.get("tipo") == "datos_sindicato":
+                _ejecutar_datos_sindicato(t, estado)
             else:
                 _ejecutar(t, estado)
             errores = [p for p in t.pasos if p["estado"] == "error"]
@@ -842,5 +1195,8 @@ def _bucle():
             t.estado = "error"
             t.error = str(e)
             t.anotar("ERROR: " + traceback.format_exc()[-2000:])
+            for p in t.pasos:                       # que ningún paso quede «trabajando» para siempre
+                if p["estado"] in ("corriendo", "esperando"):
+                    p["estado"] = "error"
         finally:
             soltar()

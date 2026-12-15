@@ -18,9 +18,12 @@ RX_NUMERO = re.compile(r"\b[A-Z]{2,6}-\d{4}-\d{5,9}-+GCABA-[A-Z0-9]+\b")
 def _esperar_sesion(page, t, timeout_s=900):
     import navegador
     avisado = False
+    ultima_url, desde = None, time.time()
     fin = time.time() + timeout_s
     while time.time() < fin:
         u = page.url or ""
+        if u != ultima_url:
+            ultima_url, desde = u, time.time()
         if "gedo-web" in u and "login" not in u and "oidc_callback" not in u:
             try:
                 if page.get_by_text("Inicio de Documento").count():
@@ -30,9 +33,13 @@ def _esperar_sesion(page, t, timeout_s=900):
                     return
             except Exception:
                 pass
-        if "oidc_callback" in u:   # "Bad Request" del inicio de sesión viejo: se reintenta solo
+        login = "identidad-gcaba" in u or "cas-pr" in u or "cas.buenosaires" in u
+        if "oidc_callback" in u or (not login and "gedo-web" not in u and time.time() - desde > 12):
+            # "Bad Request" del inicio de sesión viejo, o quedó en otra página: se vuelve a pedir GEDO
             page.goto(URL_GEDO, wait_until="domcontentloaded")
-        elif ("identidad-gcaba" in u or "cas-pr" in u or "cas.buenosaires" in u) and not avisado:
+            ultima_url, desde = page.url, time.time()
+        elif login and not avisado and time.time() - desde > 7:
+            # (el paso automático entre SADE y GEDO también muestra el login unos segundos: eso no es para vos)
             try:
                 page.bring_to_front()      # así el login se ve en la Ventana remota
             except Exception:
@@ -111,7 +118,6 @@ def notificacion_fehaciente(page, referencia, pdf_mail, carpeta, cfg, prueba, t)
         raise RuntimeError("Falta la referencia para GEDO.")
     if not os.path.exists(pdf_mail):
         raise RuntimeError("No encuentro el PDF del mail para importar.")
-    _esperar_sesion(page, t)
     page.goto(URL_GEDO, wait_until="domcontentloaded")   # arrancar siempre desde el buzón limpio
     _esperar_sesion(page, t)
     time.sleep(1.5)
@@ -207,9 +213,10 @@ def _click_js(page, titulo_ventana, rx_boton):
     )
 
 
-def _firmar(page, referencia, antes, t):
+def _firmar(page, referencia, antes, t, prefijos=("PV-", "IF-")):
     """Ventana «Firma De Documento» → «Firmar con Certificado». Si no la reconoce, espera a que
-    firmes vos. El número se toma comparando con los que ya estaban en pantalla (`antes`)."""
+    firmes vos. El número se toma comparando con los que ya estaban en pantalla (`antes`);
+    `prefijos`: cómo puede empezar (la notificación es PV-/IF-, la presentación es RE-)."""
     hecho = None
     for _ in range(40):
         time.sleep(1)
@@ -231,9 +238,9 @@ def _firmar(page, referencia, antes, t):
             if re.search(r"(seguro|confirma|desea firmar|desea continuar)", v["texto"], re.I):
                 t.anotar("GEDO pregunta: " + v["texto"][:150])
                 _click_js(page, v["titulo"] or "", r"^(Sí|Si|Aceptar|Firmar|Confirmar)$")
-        nuevos = sorted(n for n in _numeros(page) - antes if n.startswith(("PV-", "IF-")))
+        nuevos = sorted(n for n in _numeros(page) - antes if n.startswith(tuple(prefijos)))
         if nuevos:
-            num = next((n for n in nuevos if n.startswith("PV-")), nuevos[0])
+            num = next((n for n in nuevos if n.startswith(prefijos[0])), nuevos[0])
             t.anotar("GEDO: documento firmado " + num)
             time.sleep(1.5)
             _cerrar_mensajes(page, t)
@@ -317,18 +324,22 @@ def _descargar_fila(page, fila, numero, carpeta, t):
     return destino
 
 
-URL_EE = "https://eue-pr.apps.buenosaires.gob.ar/expedientes-web/"
-
-
 def mantener_sesion(ctx):
-    """Pedidos livianos a GEDO y a Expediente Electrónico (SADE) para que no se cierren las sesiones
-    por inactividad (no tocan las pestañas). Si la de SADE venció pero la de GCABA sigue viva,
-    el pedido la renueva solo. Devuelve True si las dos quedaron con sesión."""
-    ok = True
-    for url, marca in ((URL_GEDO, "gedo-web"), (URL_EE, "expedientes-web")):
+    """Evita que SADE cierre la sesión por inactividad, desde la MISMA pestaña que está abierta: la página
+    manda un aviso mínimo («sigo acá»), sin recargar ni abrir nada. Devuelve cuántas pestañas avisaron.
+
+    OJO: no pedir GEDO ni Expediente por detrás (así era hasta el 15/12): SADE admite una sola pantalla por
+    usuario y, al pedir otra, la que estaba abierta quedaba vieja y volvía al inicio de sesión."""
+    import navegador
+    n = 0
+    for pg in navegador.pestanias_sade(ctx):
         try:
-            r = ctx.request.get(url, timeout=20000)
-            ok = ok and marca in r.url and "identidad" not in r.url and "cas-pr" not in r.url
+            n += bool(pg.evaluate("""() => {
+              if (!window.zk || !window.zAu || !zk.Desktop) return false;
+              const d = zk.Desktop.$();
+              if (!d) return false;
+              zAu.send(new zk.Event(d, 'dummy', null, {ignorable: true, serverAlive: true}), 0);
+              return true; }"""))
         except Exception:
-            ok = False
-    return ok
+            pass
+    return n

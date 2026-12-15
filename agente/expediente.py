@@ -136,7 +136,8 @@ def _esperar_sesion(page, t, timeout_s=1800):
             except Exception:
                 pass
         if _es_login(u):
-            if not avisado:
+            # (el paso automático de GEDO a SADE también muestra el login unos segundos: eso no es para el usuario)
+            if not avisado and time.time() - desde > 7:
                 try:
                     page.bring_to_front()
                 except Exception:
@@ -190,13 +191,21 @@ def _buscar(page, expediente, t):
     page.locator("button[title='Buscar']").first.click()
     fin = time.time() + 30
     while time.time() < fin:
-        filas = page.locator("tr").filter(has_text=ex_txt)
-        for i in range(filas.count()):
-            if filas.nth(i).is_visible():
-                return filas.nth(i)
-        if any(re.search(r"no existe", v["texto"], re.I) for v in _ventanas(page)):
-            _cerrar_avisos(page, t)
-            raise NoExiste(f"{expediente} no existe en SADE.")
+        try:
+            filas = page.locator("tr").filter(has_text=ex_txt)
+            for i in range(filas.count()):
+                if filas.nth(i).is_visible():
+                    return filas.nth(i)
+            if any(re.search(r"no existe", v["texto"], re.I) for v in _ventanas(page)):
+                _cerrar_avisos(page, t)
+                raise NoExiste(f"{expediente} no existe en SADE.")
+        except NoExiste:
+            raise
+        except Exception:
+            # al apretar «Buscar», SADE cambia solo de página (…/panelUsuario.zul): mientras cambia no se puede
+            # leer, pero el resultado aparece igual. Solo es un problema si terminó en el inicio de sesión.
+            if page.is_closed() or _es_login(page.url):
+                raise
         navegador.pausa(page, 1)
     raise RuntimeError(f"No encontré {ex_txt} en SADE.")
 
@@ -523,3 +532,70 @@ def vincular_y_pase(page, expediente, numeros, cfg, t, hacer_pase=True):
     if hacer_pase:
         realizar_pase(page, win, cfg, t)
     return hechos
+
+
+# ------------------------------------------------------------------ solo lectura: documentos de un expediente
+RX_CARATULA = re.compile(r"Formulario Conciliaciones Laborales", re.I)
+
+
+def visualizar(page, expediente, t):
+    """Abre el EX en SOLO LECTURA (Acciones → «Visualizar»): no lo adquiere ni lo toca.
+    Devuelve (pestaña, ventana con sus documentos)."""
+    import navegador
+    _, anio, numero, _ = partes(expediente)
+    ex_txt = f"EX-{anio}-{numero}"
+    page, _fila = _buscar_con_sesion(page, expediente, t)
+    navegador.pausa(page, 2.5)                  # la lista de resultados se vuelve a dibujar un instante después
+    win = page.locator(".z-window-modal").filter(has=page.locator(".z-tab", has_text="Datos de la Carátula")).last
+    for _ in range(5):
+        filas = page.locator("tr").filter(has_text=ex_txt).filter(has=page.locator("a.z-combobox-button"))
+        visibles = [filas.nth(i) for i in range(filas.count()) if filas.nth(i).is_visible()]
+        if visibles:
+            visibles[-1].locator("a.z-combobox-button").first.click(timeout=8000)
+            item = page.locator(".z-combobox-popup.z-combobox-open .z-comboitem").filter(
+                has_text=re.compile(r"^\s*Visualizar\s*$"))
+            for _ in range(6):
+                navegador.pausa(page, 0.4)
+                if item.count():
+                    break
+            if item.count():
+                item.last.click()
+                break
+        navegador.pausa(page, 1)
+    win.wait_for(state="visible", timeout=30000)
+    return page, win
+
+
+def bajar_caratula(page, expediente, carpeta, t):
+    """Descarga la carátula con los datos de las partes («Formulario Conciliaciones Laborales Colectivas»)
+    de un expediente, sin abrirlo en Tramitación. Devuelve (pestaña, ruta del PDF o "" si no la tiene)."""
+    import os
+    import navegador
+    page, win = visualizar(page, expediente, t)
+    fila = win.locator("tr.z-listitem, tr.z-row").filter(has_text=RX_CARATULA)
+    boton = "button[title^='Descargar el documento']"
+    ruta = ""
+    for vuelta in range(8):                      # si hay muchos documentos, están en varias páginas
+        for _ in range(12 if vuelta == 0 else 5):
+            navegador.pausa(page, 0.5)
+            if fila.count():
+                break
+        if fila.count():
+            with page.expect_download(timeout=45000) as dl:
+                fila.first.locator(boton).first.click()
+            r = page.context.request.get(dl.value.url)
+            m = RX_NUM.search(" ".join(fila.first.inner_text().split())) or re.search(r"[A-Z]{2,5}-\d{4}-\d+-GCABA-[A-Z0-9]+", fila.first.inner_text())
+            ruta = os.path.join(carpeta, (re.sub(r"\s*-[\s-]*", "-", m.group(0)).strip() if m else "caratula") + ".pdf")
+            if r.status == 200 and r.body()[:4] == b"%PDF":
+                with open(ruta, "wb") as f:
+                    f.write(r.body())
+            else:
+                dl.value.save_as(ruta)
+            break
+        sig = win.locator(".z-paging-next:not([disabled]):not(.z-paging-disabled)").first
+        if not (sig.count() and sig.is_visible() and sig.is_enabled()):
+            break
+        sig.click()
+        navegador.pausa(page, 1.5)
+    page.goto(URL_EE, wait_until="domcontentloaded")     # vuelve al buzón (la ventana no queda abierta)
+    return page, ruta

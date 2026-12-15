@@ -24,6 +24,9 @@ DEFAULTS = {
     # TAD (GEDO → Notificaciones Electronicas): frenar antes de «Generar Notificación y enviar» para mirar
     # el formulario armado en la Ventana remota y confirmar desde la web (desde el 14/12: no, va de corrido)
     "tad_confirmar": False,
+    # Abrir expediente: frenar antes de firmar, de «Caratular» y de guardar los Datos de Control para mirarlo en la
+    # Ventana remota. Se apaga solo cuando sale bien la primera apertura completa.
+    "apertura_confirmar": True,
     # Impresión física (además del PDF)
     "imprimir": False,
     # Navegador de la ventana del notificador: auto (Chrome → Edge → Chromium propio), chrome, edge o chromium

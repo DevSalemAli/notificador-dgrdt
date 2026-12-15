@@ -26,6 +26,23 @@
 > «Confirmar» y **frena** para que revises el formulario en la Ventana remota; con «📨 Enviar por TAD» genera y envía,
 > descarga la notificación y la vincula al EX junto con lo demás.
 >
+> **📂 Abrir expediente** (segundo botón de la web): subís la **presentación de un sindicato** y la IA saca los datos (los
+> escaneos y las fotos giradas también); los revisás en un formulario y el agente hace el resto:
+> 1. **GEDO**: `DOCPJ` → «Producirlo yo mismo» → referencia `PRESENTACION SINDICATO D/M/AA` → Datos Propios (CUIT y razón
+>    social de la empresa) → importa el PDF → firma → **RE**.
+> 2. **SADE**: Caratular Externo (trámite `MDEG0701A`, persona jurídica, documento «OTROS») → «Caratular» → Datos de Control
+>    (sindicato / empresa / sindicato) → **EX**.
+> 3. Tramita el EX, vincula el RE y hace el pase de siempre. Queda listo para copiar el renglón `APERTURA EX-… PARA FIJAR
+>    AUDIENCIA`, con el formato del Word de seguimiento.
+>
+> Los datos de cada sindicato (CUIT, domicilio, correo, teléfono) salen de una **libreta** que se llena sola: si el
+> sindicato es nuevo, el agente los busca en la carátula de su último expediente. Las direcciones se controlan con el mapa
+> oficial de la Ciudad (USIG), que también da el código postal.
+> «Firmar» y «Caratular» **no se pueden deshacer**: la primera vez el agente frena antes de cada uno para que mires (se
+> vuelve a activar en ⚙️ Ajustes), y anota lo ya hecho con cada presentación para no firmar ni caratular dos veces.
+> En **modo prueba** completa la carátula y la cancela. Código: `agente/apertura.py` y `agente/sindicatos.py`; la libreta
+> (`sindicatos.json`) queda solo en la carpeta del agente, nunca en este repositorio.
+>
 > **Retomar**: si repetís un caso que ya se trabajó (mismo EX y mismo asunto o documento, últimas 36 h), pregunta
 > «¿Sigo solo con lo que faltó?» para no mandar dos veces el mismo mail ni duplicar la agenda.
 >
@@ -57,7 +74,7 @@
 > casilla, GEDO se saltea y la agenda se escribe en copias de prueba.
 >
 > Archivos: `agente/agente.py` (servidor local 127.0.0.1:8765) · `outlook.py` · `gedo.py` · `agenda_google.py` ·
-> `trabajos.py` (cola de pasos) · `navegador.py` (Chrome propio, puerto 9333). La carpeta `agente/` no se publica en Vercel.
+> `apertura.py` y `sindicatos.py` (abrir expedientes) · `trabajos.py` (cola de pasos) · `navegador.py` (Chrome propio, puerto 9333). La carpeta `agente/` no se publica en Vercel.
 
 Herramienta simple para generar las notificaciones por email de la **Dirección General de Relaciones del Trabajo (DGRDT)** del Gobierno de la Ciudad de Buenos Aires (GCABA).
 

@@ -199,19 +199,36 @@ def conectar(pw):
     return browser, ctx
 
 
+# GEDO y Expediente Electrónico usan LA MISMA pestaña: con dos abiertas, SADE termina cerrando la sesión
+# (cada pantalla revisa sola si sigue siendo la única y, si no, vuelve al inicio de sesión).
+_SADE = ("eut-pr.apps.buenosaires.gob.ar", "eue-pr.apps.buenosaires.gob.ar", "eu-pr.apps.buenosaires.gob.ar",
+         "identidad-gcaba.apps.buenosaires.gob.ar", "cas-pr.apps.buenosaires.gob.ar", "cas.buenosaires.gob.ar")
 _DOMINIOS = {
     "outlook": ("outlook.office.com", "outlook.cloud.microsoft", "outlook.office365.com", "login.microsoftonline.com"),
-    "gedo": ("eut-pr.apps.buenosaires.gob.ar/gedo-web", "identidad-gcaba.apps.buenosaires.gob.ar",
-             "cas-pr.apps.buenosaires.gob.ar", "cas.buenosaires.gob.ar"),
-    "expediente": ("eue-pr.apps.buenosaires.gob.ar",),
+    "gedo": _SADE,
+    "expediente": _SADE,
 }
 URL_EE = "https://eue-pr.apps.buenosaires.gob.ar/expedientes-web/"
 _INICIO = {"outlook": URL_OUTLOOK, "gedo": URL_GEDO, "expediente": URL_EE}
 
 
-def pestania(ctx, cual):
-    """Busca la pestaña de Outlook o de GEDO; si no existe la abre."""
+def pestanias_sade(ctx):
+    """Pestañas abiertas de SADE (GEDO, Expediente Electrónico o su inicio de sesión)."""
+    res = []
     for pg in ctx.pages:
+        try:
+            if not pg.is_closed() and any(d in pg.url for d in _SADE):
+                res.append(pg)
+        except Exception:
+            pass
+    return res
+
+
+def pestania(ctx, cual):
+    """La pestaña de Outlook o la de SADE (una sola para GEDO y Expediente); si no existe la abre.
+    OJO: la de SADE puede estar en la otra aplicación: cada paso empieza yendo a la suya (page.goto)."""
+    propia = _INICIO[cual].split("/")[2]                   # si hubiera más de una, la que ya está en esa aplicación
+    for pg in sorted(ctx.pages, key=lambda p: 0 if propia in (p.url or "") else 1):
         try:
             if any(d in pg.url for d in _DOMINIOS[cual]):
                 pg.bring_to_front()
