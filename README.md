@@ -35,8 +35,11 @@
 > «recordarme»; se puede cerrar y cambiar la clave en ⚙️ Ajustes del agente). Todo pasa por la misma web (Vercel reenvía
 > `/nube` al servidor), así funciona aunque la red de la oficina bloquee otras direcciones. Para entrar a Outlook, GEDO,
 > SADE y Google se usa **🖥️ Ventana remota** (botón fijo arriba a la derecha, o directo con
-> `notificador-dgrdt.vercel.app/#ventana`): la pantalla del navegador del servidor **en vivo**, con clic y teclado
-> directos; se abre sola cuando el agente espera que inicies sesión. Las contraseñas de esas cuentas no las guarda el
+> `notificador-dgrdt.vercel.app/#ventana`): el escritorio del servidor **en video** (H.264, como un escritorio remoto),
+> con mouse, teclado, rueda, copiar/pegar entre tu PC y el servidor y pantalla completa (⛶: ahí también funcionan
+> Ctrl+W, Ctrl+T y Esc); se abre sola cuando el agente espera que inicies sesión. Necesita Chrome o Edge (si el
+> navegador no puede, usa el «modo compatible» con fotos). Código: `agente/pantalla.py` (captura X11 → libyuv →
+> x264, mouse/teclado XTEST) y `agente/escritorio.py` (reparto por HTTP). Las contraseñas de esas cuentas no las guarda el
 > agente: las sesiones quedan en el navegador del servidor. SADE pide dos pasos: Buenos Aires Ciudad y después SADE.
 >
 > **También desde la web publicada** (notificador-dgrdt.vercel.app): con el agente abierto en la PC, después de generar

@@ -33,7 +33,7 @@ import trabajos    # noqa: E402
 from rutas import BASE, CASOS  # noqa: E402
 
 PUERTO = 8765
-VERSION = "1.8"
+VERSION = "1.9"
 
 
 def _token_persistente():
@@ -297,10 +297,59 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "token inválido"}, 401)
 
         if ruta == "/api/estado":
+            import escritorio
             return self._json({"ok": True, "version": VERSION, "base": BASE, "remoto": self._es_remoto(),
+                               "escritorio": escritorio.disponible(),      # video en vivo (Ventana remota fluida)
                                "windows": os.name == "nt", **estado_sesiones(), "config": config.cargar()})
         if ruta == "/api/config":
             return self._json(config.cargar())
+        if ruta == "/api/pantalla/stream":
+            # escritorio remoto en VIDEO: [tipo 1B][largo 4B][datos] (ver escritorio.py). Dura hasta 55 s por
+            # conexión; la web abre la siguiente antes de que termine y cambia sin cortes.
+            import escritorio
+            if not escritorio.disponible():
+                return self._json({"error": "este agente no tiene escritorio remoto"}, 501)
+            try:
+                m = escritorio.suscribir()
+            except RuntimeError as e:
+                return self._json({"error": str(e)}, 500)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Cache-Control", "no-store, no-transform")
+            self.send_header("X-Accel-Buffering", "no")
+            self._cors()
+            self.end_headers()
+            fin = time.time() + 55
+            try:
+                while time.time() < fin:
+                    try:
+                        msg = m.q.get(timeout=5)
+                    except Exception:
+                        msg = (5, b"")                    # latido (nada cambió)
+                    tanda, cortar = [], False
+                    while True:
+                        if msg is None:
+                            cortar = True
+                            break
+                        tanda.append(bytes([msg[0]]) + len(msg[1]).to_bytes(4, "big") + msg[1])
+                        try:
+                            msg = m.q.get_nowait()
+                        except Exception:
+                            break
+                    if tanda:
+                        b = b"".join(tanda)
+                        if len(b) < 1024:             # relleno (tipo 5): que ningún proxy retenga envíos chiquitos
+                            n = 1024 - len(b)
+                            b += b"\x05" + n.to_bytes(4, "big") + b"\0" * n
+                        self.wfile.write(b)
+                        self.wfile.flush()
+                    if cortar:
+                        break
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                pass
+            finally:
+                escritorio.desuscribir(m)
+            return
         if ruta == "/api/vista/stream":
             # transmisión en vivo de la ventana remota: [4 bytes largo meta][4 bytes largo imagen][meta JSON][imagen]
             import vista
@@ -395,6 +444,14 @@ class Handler(BaseHTTPRequestHandler):
 
         if ruta == "/api/config":
             return self._json(config.guardar(body))
+        if ruta == "/api/pantalla/entrada":
+            # mouse y teclado del escritorio remoto: {"s": sesión, "n": número de tanda, "e": [eventos]}
+            import escritorio
+            try:
+                escritorio.entrada(str(body.get("s") or ""), int(body.get("n") or 0), body.get("e") or [])
+            except Exception as e:
+                return self._json({"error": str(e)[:200]}, 500)
+            return self._json({"ok": True})
         if ruta == "/api/vista/accion":
             import vista
             try:

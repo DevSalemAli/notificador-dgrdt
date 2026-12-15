@@ -161,6 +161,18 @@
   .nube input[type=text],.nube input[type=password]{width:100%;box-sizing:border-box;font-family:inherit;font-size:13px}
   .nube .chk{font-size:12.5px}
   .remota{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 9px;font-size:12px}
+  .esc{width:min(1660px,100%);height:100%;max-height:1080px}
+  .esc-barra{display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--surface-2);border-bottom:1px solid var(--border)}
+  .esc-barra .tt{font-weight:600;font-size:13.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .esc-barra .vista-vivo{margin:0 4px}
+  .esc-barra .vbtn{margin:0}
+  .esc-pant{position:relative;flex:1;min-height:0;background:#0b0f16;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .esc-pant canvas{display:block;user-select:none;touch-action:none;outline:none}
+  .esc-pie{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:5px 12px;font-size:11.5px;background:var(--surface-2);color:var(--muted)}
+  .esc-pie a{color:var(--text-2)}
+  .vista-fondo:fullscreen{padding:0;background:#000}
+  .vista-fondo:fullscreen .esc{width:100%;max-height:none;border-radius:0;border:0}
+  .vista-fondo:fullscreen .esc-pie{display:none}
   .vista-fondo{position:fixed;inset:0;background:rgba(5,8,14,.74);display:none;align-items:center;justify-content:center;z-index:1000;padding:10px}
   .vista{background:var(--surface);border:1px solid var(--border-strong);border-radius:var(--r-lg);width:min(1400px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5)}
   .vista-arriba{display:flex;align-items:flex-end;gap:6px;padding:8px 8px 0;background:var(--surface-2)}
@@ -1329,7 +1341,7 @@ function sesionVencida(){
   if(!AGENTE.remoto) return;
   olvidarSesionNube();
   AGENTE.on=false; AGENTE.remoto=false; AGENTE.token="";
-  if(typeof cerrarVista==="function" && VISTA.abierta) cerrarVista();
+  if(typeof cerrarVista==="function" && (VISTA.abierta || ESC.on)) cerrarVista();
   if(!_avisoVencida){ _avisoVencida=true; toast("Tu sesión del agente venció: volvé a entrar con la clave","err"); }
   const cb=$("agenteCfgBox"); if(cb){ cb.style.display="none"; delete cb.dataset.armado; }
   renderAuto();
@@ -1419,7 +1431,7 @@ function renderConectar(box){
 async function refrescarEstado(){
   if(!AGENTE.on) return;
   try{
-    const e=await api("/api/estado"); AUTO.cfg=e.config; AUTO.base=e.base; AUTO.ses={chrome:e.chrome, outlook:e.outlook, gedo:e.gedo};
+    const e=await api("/api/estado"); AUTO.cfg=e.config; AUTO.base=e.base; AUTO.escritorio=!!e.escritorio; AUTO.ses={chrome:e.chrome, outlook:e.outlook, gedo:e.gedo};
     // la clave de Gemini guardada en el agente se recupera sola en este navegador
     if(!getKey() && e.config && e.config.gemini_key){
       localStorage.setItem("dgrdt_gemini_key", e.config.gemini_key);
@@ -1745,7 +1757,247 @@ function cajaPregunta(tid, q){
   return c;
 }
 
-/* ---------- Ventana remota EN VIVO: transmisión de la pantalla + clic y teclado directos ---------- */
+/* ---------- Escritorio remoto en VIDEO: como usar la PC del servidor ----------
+   Video H.264 de toda la pantalla (navegador con pestañas y todo) por GET /api/pantalla/stream (HTTP común:
+   pasa por Vercel), decodificado con WebCodecs. Mouse y teclado van por POST /api/pantalla/entrada en tandas
+   numeradas (hasta 3 a la vez): no se espera respuesta por cada tecla. */
+const ESC={ on:false, compat:false, ses:"", n:0, cola:[], vuelo:0, tEnv:0, dEnv:999, botones:0, flujos:[], activo:null, fallos:0,
+            w:1600, h:1000, rtt:[], tVivo:null, rueda:[0,0], tRueda:0, ult:null, texto:"", tTexto:0, tactil:null };
+const ES_MAC=/Mac|iPhone|iPad/.test(navigator.platform||"");
+
+function armarEscritorio(){
+  if($("escFondo")) return;
+  const f=document.createElement("div"); f.id="escFondo"; f.className="vista-fondo";
+  f.innerHTML=`
+   <div class="vista esc" role="dialog" aria-label="Escritorio del agente">
+    <div class="esc-barra">
+      <span class="tt">🖥️ Escritorio del agente</span>
+      <span class="vista-vivo" id="eVivo"><i></i><span>Conectando…</span></span>
+      <button class="vbtn" id="ePlena" title="Pantalla completa (ahí también funcionan Ctrl+W, Ctrl+T y Esc)">⛶</button>
+      <button class="vbtn" id="eSalir" title="Cerrar">✕</button>
+    </div>
+    <div class="esc-pant" id="ePant">
+      <canvas id="eCanvas" width="1600" height="1000" aria-label="Pantalla del servidor: usá el mouse y el teclado como en tu PC"></canvas>
+      <textarea id="eEntrada" class="vista-entrada" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Teclado del escritorio remoto"></textarea>
+      <div class="vista-cargando" id="eCargando"><div class="spin"></div> Conectando con el escritorio…</div>
+    </div>
+    <div class="esc-pie"><span>Usalo como tu PC: mouse, teclado, rueda, Ctrl+C y Ctrl+V (también entre tu PC y el servidor).</span>
+      <span>¿Se ve mal? <a href="#" id="eCompat">Modo compatible</a></span></div>
+   </div>`;
+  document.body.appendChild(f);
+  $("eSalir").onclick=cerrarEscritorio;
+  f.addEventListener("mousedown", e=>{ if(e.target===f) cerrarEscritorio(); });
+  $("eCompat").onclick=e=>{ e.preventDefault(); ESC.compat=true; cerrarEscritorio(); abrirVista(true); };
+  $("ePlena").onclick=async()=>{
+    if(document.fullscreenElement){ document.exitFullscreen(); return; }
+    try{ await f.requestFullscreen(); if(navigator.keyboard&&navigator.keyboard.lock) await navigator.keyboard.lock(); }catch(e){}
+    enfocarVista();
+  };
+  document.addEventListener("fullscreenchange", ()=>{ if(!document.fullscreenElement && navigator.keyboard&&navigator.keyboard.unlock) navigator.keyboard.unlock(); acomodarCanvas(); });
+  new ResizeObserver(acomodarCanvas).observe($("ePant"));
+  entradaEscritorio($("eCanvas"), $("eEntrada"));
+}
+// Tamaño del canvas: si entra a tamaño real (1 pixel del servidor = 1 de tu pantalla) se usa ese, que es el más nítido
+function acomodarCanvas(){
+  const p=$("ePant"), c=$("eCanvas"); if(!p||!c) return;
+  const dpr=window.devicePixelRatio||1, aw=p.clientWidth, ah=p.clientHeight; if(!aw||!ah) return;
+  let esc=Math.min(aw*dpr/ESC.w, ah*dpr/ESC.h);
+  if(esc>1 && esc<1.14) esc=1;
+  c.style.width=Math.round(ESC.w*esc/dpr)+"px"; c.style.height=Math.round(ESC.h*esc/dpr)+"px";
+}
+
+function abrirEscritorio(){
+  armarEscritorio();
+  $("escFondo").style.display="flex"; document.body.style.overflow="hidden";
+  if(!ESC.on){
+    Object.assign(ESC,{ on:true, ses:Math.random().toString(36).slice(2,12), n:0, cola:[], vuelo:0, botones:0, flujos:[], activo:null, fallos:0, rtt:[], texto:"" });
+    $("eCargando").style.display="flex"; pintarVivoEsc(); acomodarCanvas();
+    abrirFlujo();
+    clearInterval(ESC.tVivo); ESC.tVivo=setInterval(()=>{
+      const a=ESC.activo;
+      if(a && Date.now()-a.t0>45000 && ESC.flujos.length===1) abrirFlujo();   // la próxima conexión antes de que termine esta
+      if(a && Date.now()-a.vivo>9000) a.ctl.abort();                          // sin señal: reconectar
+      pintarVivoEsc();
+    }, 1000);
+  }
+  setTimeout(enfocarVista, 80);
+}
+function cerrarEscritorio(){
+  ESC.on=false; clearInterval(ESC.tVivo);
+  ESC.flujos.slice().forEach(f=>{ try{ f.ctl.abort(); }catch(e){} });
+  if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+  const f=$("escFondo"); if(f) f.style.display="none";
+  document.body.style.overflow="";
+}
+function pintarVivoEsc(){
+  const el=$("eVivo"); if(!el) return;
+  const a=ESC.activo, ok=a && Date.now()-a.vivo<7000;
+  const r=ESC.rtt.slice().sort((x,y)=>x-y); const med=r.length?Math.round(r[r.length>>1]):0;
+  el.className="vista-vivo"+(ok?" ok":""); el.lastChild.textContent= ok ? "En vivo"+(med?" · "+med+" ms":"") : "Conectando…";
+  el.title = med ? "Tiempo de ida y vuelta de tu mouse y teclado" : "";
+}
+
+// Cada conexión («flujo») tiene su decodificador. La pantalla la dibuja el flujo activo; cuando el nuevo
+// trae su primer cuadro completo, pasa a ser el activo y se corta el viejo (sin cortes a la vista).
+function abrirFlujo(){
+  const f={ ctl:new AbortController(), t0:Date.now(), vivo:Date.now(), dec:null, decMov:null, ts:0, visto:0 };
+  ESC.flujos.push(f);
+  leerFlujo(f).catch(()=>{}).finally(()=>{
+    ESC.flujos=ESC.flujos.filter(x=>x!==f);
+    [f.dec, f.decMov].forEach(d=>{ if(d) try{ d.close(); }catch(e){} });
+    if(ESC.on && (ESC.activo===f || !ESC.flujos.length)){
+      if(ESC.activo===f) ESC.activo=null;
+      const espera=ESC.fallos>0 ? Math.min(4000, 200*Math.pow(2, ESC.fallos)) : 30;
+      ESC.fallos++; setTimeout(()=>{ if(ESC.on && !ESC.flujos.length) abrirFlujo(); }, espera);
+    }
+  });
+  return f;
+}
+async function leerFlujo(f){
+  const r=await fetch(AGENTE.base+"/api/pantalla/stream",{ headers:{"X-Agente-Token":AGENTE.token}, cache:"no-store", signal:f.ctl.signal });
+  if(r.status===401){ sesionVencida(); return; }
+  if(r.status===501 || r.status===404){ ESC.compat=true; cerrarEscritorio(); abrirVista(true); return; }   // agente viejo
+  if(!r.ok || !r.body) throw new Error("HTTP "+r.status);
+  const lector=r.body.getReader(); const partes=[]; let total=0;
+  const juntar=n=>{ const b=new Uint8Array(n); let o=0; while(o<n){ const p=partes[0], k=Math.min(p.length, n-o); b.set(p.subarray(0,k), o); o+=k; total-=k; if(k===p.length) partes.shift(); else partes[0]=p.subarray(k); } return b; };
+  let cab=null;
+  for(;;){
+    const {value, done}=await lector.read(); if(done) break;
+    partes.push(value); total+=value.length;
+    for(;;){
+      if(!cab){ if(total<5) break; const h=juntar(5); cab={t:h[0], n:new DataView(h.buffer).getUint32(1)}; }
+      if(total<cab.n) break;
+      const d=cab.n?juntar(cab.n):new Uint8Array(0), t=cab.t; cab=null;
+      f.vivo=Date.now(); mensajeFlujo(f, t, d);
+    }
+  }
+}
+function mensajeFlujo(f, t, d){
+  if(t===3){ const i=JSON.parse(new TextDecoder().decode(d)); ESC.w=i.w; ESC.h=i.h; f.codec=i.codec; acomodarCanvas(); return; }
+  if(t===4){ const c=$("eCanvas"); if(c) c.style.cursor=new TextDecoder().decode(d)||"default"; return; }
+  if(t===6){ const txt=new TextDecoder().decode(d); if(txt) copiarAPc(txt); return; }
+  if(t!==1 && t!==2 && t!==7 && t!==8) return;                    // 5 = latido
+  // dos videos: el completo (nítido) y uno chico que solo viene mientras se mueve mucho la pantalla
+  const mov=t>=7, cual=mov?"decMov":"dec", clave=t===1||t===7;
+  if(!f[cual]){
+    if(!clave) return;
+    f[cual]=new VideoDecoder({ output:fr=>pintarCuadroEsc(f, fr), error:()=>{ try{ f.ctl.abort(); }catch(e){} } });
+    f[cual].configure(mov ? { codec:"avc1.42c028", optimizeForLatency:true }
+                          : { codec:f.codec||"avc1.42c028", codedWidth:ESC.w, codedHeight:ESC.h, optimizeForLatency:true });
+  }
+  if(f[cual].state!=="configured") return;
+  f.ts+=1000;                                                     // orden de llegada (compartido por los dos)
+  try{ f[cual].decode(new EncodedVideoChunk({ type:clave?"key":"delta", timestamp:f.ts, data:d })); }catch(e){ try{ f.ctl.abort(); }catch(x){} }
+}
+function pintarCuadroEsc(f, fr){
+  if(ESC.activo!==f){
+    const ant=ESC.activo; ESC.activo=f; f.t0=Date.now(); ESC.fallos=0;
+    if(ant) try{ ant.ctl.abort(); }catch(e){}
+  }
+  const c=$("eCanvas");
+  if(c && fr.timestamp>=f.visto){                                 // uno viejo del otro video no tapa al nuevo
+    f.visto=fr.timestamp;
+    if(c.width!==ESC.w || c.height!==ESC.h){ c.width=ESC.w; c.height=ESC.h; ESC.ctx=null; }
+    const x=ESC.ctx=ESC.ctx||c.getContext("2d",{alpha:false, desynchronized:true});
+    x.imageSmoothingEnabled=true; x.imageSmoothingQuality="high";
+    x.drawImage(fr, 0, 0, c.width, c.height);
+    const g=$("eCargando"); if(g && g.style.display!=="none") g.style.display="none";
+  }
+  fr.close();
+}
+async function copiarAPc(txt){
+  try{ await navigator.clipboard.writeText(txt); toast("Copiado: ya lo podés pegar en tu PC ✓","ok"); return; }catch(e){}
+  try{ const a=document.createElement("textarea"); a.value=txt; document.body.appendChild(a); a.select(); document.execCommand("copy"); a.remove(); enfocarVista(); toast("Copiado a tu PC ✓","ok"); }catch(e){}
+}
+
+/* ----- mouse y teclado → tandas numeradas ----- */
+function mandar(ev){
+  const c=ESC.cola, u=c[c.length-1];
+  if(ev[0]==="m" && u && u[0]==="m" && !ESC.botones) c[c.length-1]=ev; else c.push(ev);   // solo la última posición
+  const d = ev[0]==="m" ? (ESC.botones?40:(ESC.tMov?150:45)) : 6;      // pasar el mouse: ~7 por segundo (cuida los pedidos)
+  if(ESC.tEnv && ESC.dEnv<=d) return;
+  clearTimeout(ESC.tEnv); ESC.dEnv=d; ESC.tEnv=setTimeout(enviarTanda, d);
+}
+async function enviarTanda(){
+  ESC.tEnv=0; ESC.dEnv=999;
+  if(!ESC.on || !ESC.cola.length) return;
+  if(ESC.vuelo>=3){ ESC.dEnv=15; ESC.tEnv=setTimeout(enviarTanda, 15); return; }
+  const e=ESC.cola.splice(0, 300), n=ESC.n++; ESC.vuelo++;
+  const t0=performance.now();
+  try{
+    const r=await fetch(AGENTE.base+"/api/pantalla/entrada",{ method:"POST", headers:{"Content-Type":"application/json","X-Agente-Token":AGENTE.token}, body:JSON.stringify({s:ESC.ses, n, e}), cache:"no-store" });
+    if(r.status===401){ sesionVencida(); return; }
+    ESC.rtt.push(performance.now()-t0); if(ESC.rtt.length>15) ESC.rtt.shift();
+  }catch(x){}
+  finally{ ESC.vuelo--; if(ESC.cola.length && !ESC.tEnv) enviarTanda(); }
+}
+function entradaEscritorio(cv, ent){
+  const pt=e=>{ const r=cv.getBoundingClientRect();
+    return [Math.max(0,Math.min(ESC.w-1,Math.round((e.clientX-r.left)/r.width*ESC.w))), Math.max(0,Math.min(ESC.h-1,Math.round((e.clientY-r.top)/r.height*ESC.h)))]; };
+  const mods=e=>[...(e.ctrlKey||(ES_MAC&&e.metaKey)?["ctrl"]:[]), ...(e.shiftKey?["shift"]:[]), ...(e.altKey&&!e.ctrlKey?["alt"]:[])];
+  const BOT={0:1,1:2,2:3};
+  cv.addEventListener("pointermove", e=>{
+    const p=pt(e);
+    if(ESC.tactil){ const t=ESC.tactil; t.dx+=p[0]-t.x; t.dy+=p[1]-t.y; t.x=p[0]; t.y=p[1];
+      if(Math.abs(t.dx)+Math.abs(t.dy)>14) t.movio=true;
+      if(t.movio){ const n=Math.trunc(-t.dy/90); if(n){ t.dy+=n*90; mandar(["w",0,n,t.x0,t.y0]); } } return; }
+    if(ESC.ult && ESC.ult[0]===p[0] && ESC.ult[1]===p[1]) return;
+    ESC.ult=p; mandar(["m",...p]);
+    if(!ESC.botones){ clearTimeout(ESC.tMov); ESC.tMov=setTimeout(()=>{ ESC.tMov=0; if(ESC.cola.length){ clearTimeout(ESC.tEnv); enviarTanda(); } }, 45); }   // frenó: la posición final ya
+  });
+  cv.addEventListener("pointerdown", e=>{
+    e.preventDefault(); enfocarVista(); vaciarTextoEsc();
+    const p=pt(e);
+    if(e.pointerType==="touch"){ ESC.tactil={x:p[0],y:p[1],x0:p[0],y0:p[1],dx:0,dy:0,movio:false}; return; }
+    const b=BOT[e.button]; if(!b) return;
+    if(p[1]<42 && p[0]>ESC.w-105){       // minimizar / maximizar / cerrar de la ventana de Chrome del servidor
+      toast("Esos botones cerrarían el navegador del servidor. Para salir usá la ✕ de arriba de esta ventana.","err"); return; }
+    ESC.botones|=1<<b; try{ cv.setPointerCapture(e.pointerId); }catch(x){}
+    mandar(["d",b,...p,mods(e)]);
+  });
+  cv.addEventListener("pointerup", e=>{
+    const p=pt(e);
+    if(ESC.tactil){ const t=ESC.tactil; ESC.tactil=null; if(!t.movio){ mandar(["d",1,...p]); mandar(["u",1,...p]); } return; }
+    const b=BOT[e.button]; if(!b) return;
+    mandar(["u",b,...p]); ESC.botones&=~(1<<b); enviarTanda();
+  });
+  cv.addEventListener("pointercancel", ()=>{ ESC.tactil=null; if(ESC.botones){ for(const b of [1,2,3]) if(ESC.botones&(1<<b)) mandar(["u",b,...(ESC.ult||[0,0])]); ESC.botones=0; } });
+  cv.addEventListener("contextmenu", e=>e.preventDefault());
+  cv.addEventListener("wheel", e=>{
+    e.preventDefault(); const k=e.deltaMode===1?33:e.deltaMode===2?400:1; ESC.rueda[0]+=e.deltaX*k; ESC.rueda[1]+=e.deltaY*k;
+    const nx=Math.trunc(ESC.rueda[0]/100), ny=Math.trunc(ESC.rueda[1]/100);
+    if(nx||ny){ ESC.rueda[0]-=nx*100; ESC.rueda[1]-=ny*100; mandar(["w",nx,ny,...pt(e)]); }
+  }, {passive:false});
+
+  const ESPECIALES=new Set(["Enter","Tab","Backspace","Delete","Insert","Escape","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown","ContextMenu",...Array.from({length:12},(_,i)=>"F"+(i+1))]);
+  ent.addEventListener("keydown", e=>{
+    if(e.isComposing || e.key==="Dead") return;
+    const ctrl=(e.ctrlKey||(ES_MAC&&e.metaKey)) && !e.altKey, alt=e.altKey && !e.ctrlKey;      // AltGr (Ctrl+Alt) escribe @, #, €…
+    if(ctrl && e.key.toLowerCase()==="v") return;                                           // pegar: lo trae «paste»
+    const kl=e.key.length===1?e.key.toLowerCase():e.key;
+    if(e.key==="F11"){ e.preventDefault(); $("ePlena").click(); return; }                     // pantalla completa en TU PC
+    if(e.key==="F12" || (e.altKey && e.key==="F4") || (ctrl && e.shiftKey && ["w","q","i","j","n"].includes(kl))){ e.preventDefault(); return; }   // cerrarían/ensuciarían el navegador del servidor
+    if(ESPECIALES.has(e.key) || ((ctrl||alt) && e.key.length===1)){
+      e.preventDefault(); vaciarTextoEsc();
+      const k=e.key.length===1?e.key.toLowerCase():e.key;
+      mandar(["k", k, mods(e)]);
+    }
+  });
+  ent.addEventListener("input", e=>{
+    if(e.isComposing) return;
+    const t=ent.value; ent.value=""; if(!t) return;
+    ESC.texto+=t.replace(/\r/g,""); clearTimeout(ESC.tTexto); ESC.tTexto=setTimeout(vaciarTextoEsc, 12);
+  });
+  ent.addEventListener("compositionend", ()=>{ const t=ent.value; ent.value=""; if(t){ ESC.texto+=t; vaciarTextoEsc(); } });
+  ent.addEventListener("paste", e=>{
+    const t=(e.clipboardData&&e.clipboardData.getData("text/plain"))||""; e.preventDefault(); ent.value="";
+    if(t){ vaciarTextoEsc(); mandar(["p", t.replace(/\r\n/g,"\n")]); }
+  });
+  ent.addEventListener("blur", vaciarTextoEsc);
+}
+function vaciarTextoEsc(){ clearTimeout(ESC.tTexto); if(!ESC.texto) return; const t=ESC.texto; ESC.texto=""; mandar(["t", t]); }
+
+/* ---------- Ventana remota EN VIVO (modo compatible, con fotos): transmisión + clic y teclado directos ---------- */
 // El agente manda una imagen nueva cada vez que cambia la pantalla del navegador del servidor
 // (GET /api/vista/stream, HTTP común: pasa por Vercel). Clics, teclas y texto van en orden por /api/vista/accion.
 const VISTA = { abierta:false, tab:"", ancho:1280, alto:800, ctl:null, latido:0, cola:[], enviando:false,
@@ -1826,8 +2078,12 @@ function armarVista(){
   });
 }
 
-function abrirVista(){
+function puedeVideo(){ return !!(window.VideoDecoder && window.EncodedVideoChunk && window.ReadableStream); }
+async function abrirVista(compatible){
   if(!AGENTE.on) return;
+  if(ESC.on){ enfocarVista(); return; }
+  if(AUTO.escritorio===undefined){ try{ AUTO.escritorio=!!(await api("/api/estado")).escritorio; }catch(e){} }
+  if(compatible!==true && AGENTE.remoto && AUTO.escritorio && puedeVideo() && !ESC.compat){ abrirEscritorio(); return; }
   armarVista();
   $("vistaFondo").style.display="flex"; document.body.style.overflow="hidden";
   if(!VISTA.abierta){
@@ -1839,6 +2095,7 @@ function abrirVista(){
   setTimeout(enfocarVista, 120);
 }
 function cerrarVista(){
+  if(ESC.on){ cerrarEscritorio(); return; }
   vaciarTexto();
   VISTA.abierta=false;
   try{ if(VISTA.ctl) VISTA.ctl.abort(); }catch(e){}
@@ -1939,7 +2196,7 @@ function marcarVivo(){
   const ok=VISTA.latido && Date.now()-VISTA.latido<4500;
   el.className="vista-vivo"+(ok?" ok":""); el.lastChild.textContent=ok?"En vivo":"Conectando…";
 }
-function enfocarVista(){ const e=$("vEntrada"); if(e) e.focus({preventScroll:true}); }
+function enfocarVista(){ const e=ESC.on?$("eEntrada"):$("vEntrada"); if(e) e.focus({preventScroll:true}); }
 function marcarTeclado(on){
   const p=$("vPantalla"), t=$("vTeclado"); if(!p||!t) return;
   p.classList.toggle("foco", on);

@@ -167,6 +167,11 @@ def obtener(tid):
     return _TRABAJOS.get(tid)
 
 
+def ocupado():
+    """¿Hay un trabajo corriendo ahora? (para repartir la CPU con el video de la Ventana remota)"""
+    return any(t.estado == "corriendo" for t in list(_TRABAJOS.values()))
+
+
 def listar():
     with _LOCK:
         ts = sorted(_TRABAJOS.values(), key=lambda x: x.creado, reverse=True)

@@ -131,7 +131,8 @@ def abrir_chrome(urls=None):
             "--start-maximized",
         ]
         if not WINDOWS:   # servidor: pantalla virtual, en castellano, sin llavero del sistema
-            args += ["--lang=es-419", "--password-store=basic", "--window-position=0,0", "--window-size=1600,1000"]
+            # --disable-smooth-scrolling: sin placa de video la animación gasta 3 veces más CPU y no suma cuadros
+            args += ["--lang=es-419", "--password-store=basic", "--disable-smooth-scrolling", "--window-position=0,0", "--window-size=1600,1000"]
         args += list(urls or [])
         if WINDOWS:
             # DETACHED: el navegador sigue abierto aunque se cierre el agente
