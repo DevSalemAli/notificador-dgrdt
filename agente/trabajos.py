@@ -794,7 +794,8 @@ def _pedir_numero(t, p, texto, campo, tipo, botones, valor="", opcional=False):
 
 def _ejecutar_abrir_expediente(t, pw_estado):
     """Abre un expediente con la presentación de un sindicato (los datos ya los revisó el usuario en la web):
-    GEDO (DOCPJ → RE) → Caratular Externo + Datos de Control (EX) → vincular el RE y pase."""
+    GEDO (DOCPJ → RE) → Caratular Externo + Datos de Control (EX) → vincular el RE y pase → agenda."""
+    import agenda_google
     import apertura
     import expediente
     import sindicatos
@@ -810,13 +811,20 @@ def _ejecutar_abrir_expediente(t, pw_estado):
     p_gedo = t.paso("gedo", "GEDO: subir y firmar la presentación (RE)")
     p_car = t.paso("caratula", "SADE: caratular el expediente (EX)")
     p_vin = t.paso("vincular", "SADE: tramitar, vincular el RE y hacer el pase")
+    # (una página de la web abierta desde antes no manda estos dos: sigue como siempre)
+    url_planilla, url_word = cfg.get("agenda_excel") or "", cfg.get("agenda_word") or ""
+    p_xls = p_doc = None
+    if pasos.get("planilla") and "docs.google.com" in url_planilla:
+        p_xls = t.paso("planilla", "Agendar en la planilla")
+    if pasos.get("word") and "google.com" in url_word:
+        p_doc = t.paso("word", "Agendar en el Word de seguimiento")
 
     if prueba:
         t.resultado["prueba"] = True
 
     def publicar():
         t.resultado["re"], t.resultado["ex"] = re_num, ex
-        t.resultado["texto"] = apertura.texto_apertura(ex, re_num, sigla, empresa, d.get("motivo"))
+        t.resultado["texto"] = apertura.texto_renglon(t.datos.get("texto"), ex, re_num, sigla, empresa, d.get("motivo"))
 
     def frenar(p):
         """La primera vez (apertura_confirmar) se frena antes de cada paso que no se puede deshacer."""
@@ -936,7 +944,8 @@ def _ejecutar_abrir_expediente(t, pw_estado):
 
     def al_numero(numero):
         t.resultado["ex"] = numero
-        apertura.anotar_registro(h, ex=numero)
+        hoy = dt.date.today()                               # la fecha de apertura de la planilla, aunque se agende otro día
+        apertura.anotar_registro(h, ex=numero, abierto=apertura.registro(h).get("abierto") or f"{hoy.day}/{hoy.month}/{hoy.year}")
 
     def no_se_creo():
         estado["caratulado"] = False
@@ -1074,6 +1083,34 @@ def _ejecutar_abrir_expediente(t, pw_estado):
                     t.set_paso(p_vin, "error", f"A mano: vincular {re_num} en {ex} y hacer el pase")
                     break
 
+    # 5) la agenda: fila nueva en la planilla y renglón en el Word (si ya estaban, no los repite). El expediente ya
+    # existe: se anota aunque la vinculación haya quedado para hacer a mano.
+    def en_planilla():
+        fila = {"expediente": ex, "presentacion": re_num, "sigla": sigla, "empresa": empresa,
+                "motivo": d.get("motivo_planilla"), "fecha_presentacion": d.get("fecha_presentacion")}
+        return agenda_google.agendar_apertura(pw_estado["contexto"](), url_planilla, fila, t, apertura.registro(h).get("abierto") or "")
+
+    def en_word():
+        return agenda_google.agendar_apertura_word(pw_estado["contexto"](), url_word, t.resultado["texto"], {"empresa": empresa}, t)
+
+    for p, agendar in ((p_xls, en_planilla), (p_doc, en_word)):
+        if p is None:
+            continue
+        t.revisar_cancelacion()
+        if prueba or not (ex and re_num):
+            t.set_paso(p, "omitido", "Modo prueba: no se agenda" if prueba else
+                       "Falta " + ("el RE" if ex else "el expediente") + " para agendar")
+            continue
+        t.set_paso(p, "corriendo")
+        try:
+            t.set_paso(p, "ok", agendar())
+        except Cancelado:
+            t.set_paso(p, "error", "Cancelado")
+            raise
+        except Exception as e:
+            falla(p, e)
+            t.set_paso(p, "error", str(e)[:400])
+
     if not prueba and cfg.get("apertura_confirmar", True) and all(p["estado"] == "ok" for p in (p_gedo, p_car, p_vin)):
         config.guardar({"apertura_confirmar": False})
         t.anotar("Primera apertura completa: desde ahora va de corrido, sin frenar (se puede cambiar en ⚙️ Ajustes).")
@@ -1111,8 +1148,16 @@ def iniciar_trabajador():
     return hilo
 
 
+def _mirando():
+    """¿Hay alguien usando la Ventana remota?"""
+    import escritorio
+    import vista
+    return bool(escritorio._MIRONES) or time.time() < vista._ESTADO["hasta"]
+
+
 def _bucle():
     from playwright.sync_api import sync_playwright
+    import agenda_google
     import gedo
     import navegador
 
@@ -1164,6 +1209,8 @@ def _bucle():
             try:
                 if navegador.chrome_activo() and not login_en_curso():
                     gedo.mantener_sesion(asegurar())
+                    if os.name == "posix" and not _mirando():       # en la nube: que no quede la memoria ocupada
+                        agenda_google.cerrar_pestanias(estado["ctx"], config.cargar())
             except Exception:
                 pass
             soltar()

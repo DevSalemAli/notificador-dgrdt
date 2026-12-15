@@ -6,6 +6,7 @@ Apertura de un expediente con la presentación de un sindicato (los mismos pasos
   2) Expediente Electrónico: Caratular Externo → datos de la empresa → «Caratular» → «Datos de Control»
      (sindicato / empresa / sindicato) → Guardar → EX-…
   3) Tramitar, vincular el RE y hacer el pase de siempre (expediente.vincular_y_pase).
+  4) Agendar: fila nueva en la planilla y renglón en el Word de seguimiento (agenda_google).
 
 OJO, dos botones que NO se pueden deshacer ni repetir:
   - «Producirlo yo mismo» ya deja una tarea en el buzón de GEDO (aunque después se cancele, y GEDO no deja
@@ -72,6 +73,22 @@ def texto_apertura(ex, re_num, sigla, empresa, motivo):
     final = "PARA FIJAR AUDIENCIA" if "AUDIENCIA" in m or not m else m
     return (f"APERTURA {ex_largo(ex) if ex else 'EX-…'}. {sigla} - {empresa}{punto} "
             f"PTCION {sigla} {re_num or 'RE-…'}. {final}")
+
+
+def texto_renglon(a_mano, ex, re_num, sigla, empresa, motivo):
+    """El renglón que va al Word: el que se arma solo o, si lo editaste en la web, el tuyo con los números ya puestos."""
+    s = re.sub(r"\s+", " ", str(a_mano or "")).strip()
+    if not s:
+        return texto_apertura(ex, re_num, sigla, empresa, motivo)
+    if re_num:
+        s = s.replace("RE-…", re_num)
+    if ex:
+        s = s.replace("EX-…", ex_largo(ex), 1)
+        # el número que vale es el que dio SADE (en el texto pudo quedar el de otro intento, o sin «GCABA»)
+        s, n = re.subn(r"\bEX\s*-\s*\d{4}\s*-\s*\d{5,9}(?:(?:\s*-\s*)+GCABA\s*-\s*[A-Z0-9]+)?", ex_largo(ex), s, count=1, flags=re.I)
+        if not n:
+            s = f"APERTURA {ex_largo(ex)}. " + re.sub(r"^APERTURA\b[\s.:-]*", "", s, flags=re.I)
+    return s
 
 
 def revisar(d, pasos):

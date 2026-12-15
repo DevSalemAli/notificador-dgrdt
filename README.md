@@ -32,8 +32,13 @@
 >    social de la empresa) → importa el PDF → firma → **RE**.
 > 2. **SADE**: Caratular Externo (trámite `MDEG0701A`, persona jurídica, documento «OTROS») → «Caratular» → Datos de Control
 >    (sindicato / empresa / sindicato) → **EX**.
-> 3. Tramita el EX, vincula el RE y hace el pase de siempre. Queda listo para copiar el renglón `APERTURA EX-… PARA FIJAR
->    AUDIENCIA`, con el formato del Word de seguimiento.
+> 3. Tramita el EX, vincula el RE y hace el pase de siempre.
+> 4. **Agenda la apertura**: una fila nueva en la planilla (todavía sin audiencia) y el renglón `APERTURA EX-… PARA FIJAR
+>    AUDIENCIA` en el día de hoy del Word de seguimiento, con su formato (final en rojo). Si ya estaban, no los repite. El
+>    renglón se puede editar en la web antes de empezar, y también queda listo para copiar.
+>
+> Cuando después se notifica la audiencia, «Notificar» completa **la misma fila** de la planilla y agrega su renglón en el
+> Word sin repetir «APERTURA».
 >
 > Los datos de cada sindicato (CUIT, domicilio, correo, teléfono) salen de una **libreta** que se llena sola: si el
 > sindicato es nuevo, el agente los busca en la carátula de su último expediente. Las direcciones se controlan con el mapa

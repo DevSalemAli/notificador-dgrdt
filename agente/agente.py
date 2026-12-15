@@ -33,7 +33,7 @@ import trabajos    # noqa: E402
 from rutas import BASE, CASOS  # noqa: E402
 
 PUERTO = 8765
-VERSION = "2.0"
+VERSION = "2.1"
 
 
 def _token_persistente():
@@ -505,14 +505,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "sindicato": sindicatos.guardar(body["sigla"], body.get("datos") or {}, "cargado a mano")})
         if ruta == "/api/trabajos":
             if body.get("tipo") == "abrir_expediente":
-                # presentación de un sindicato → RE en GEDO → carátula (EX) → vincular y pase
+                # presentación de un sindicato → RE en GEDO → carátula (EX) → vincular y pase → agenda
                 import apertura
                 mal = apertura.revisar(body.get("datos") or {}, body.get("pasos") or {})
                 if not (body.get("archivos") or []) and (body.get("pasos") or {}).get("gedo", True):
                     mal.append("falta el PDF de la presentación")
                 if mal:
                     return self._json({"error": "Revisá los datos: " + "; ".join(mal)}, 400)
-                t = trabajos.crear({k: body.get(k) for k in ("tipo", "caso", "datos", "archivos", "pasos", "re", "expediente", "prueba")})
+                t = trabajos.crear({k: body.get(k) for k in ("tipo", "caso", "datos", "archivos", "pasos", "re", "expediente", "texto", "prueba")})
                 return self._json({"id": t.id})
             if body.get("tipo") == "datos_sindicato":
                 if not (body.get("sigla") or "").strip():
