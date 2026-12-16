@@ -16,8 +16,8 @@ import re
 import time
 
 import gedo
+import navegador
 
-URL_GEDO = gedo.URL_GEDO
 SECCIONES = ("Añadir Destinatarios", "Seleccionar template de la notificación", "Añadir Documentos",
              "Trámites relacionados", "Tipo de Notificación")
 RX_NUM = re.compile(r"\b([A-Z]{2,6})\s*-\s*(\d{4})\s*-\s*(\d{2,9})(?:\s*-\s*)+GCABA\s*-\s*([A-Z0-9]+)\b", re.I)
@@ -155,8 +155,7 @@ def _texto_rango(page, rango):
 
 # ---------------------------------------------------------------- pasos
 def abrir_formulario(page, t):
-    page.goto(URL_GEDO, wait_until="domcontentloaded")
-    gedo._esperar_sesion(page, t, timeout_s=1800)
+    page = gedo.abrir(page, t)
     _quieto(page)
     page.locator(".z-tab").filter(has_text=re.compile(r"Notificaciones\s+Electr", re.I)).first.click()
     _quieto(page)
@@ -166,6 +165,7 @@ def abrir_formulario(page, t):
     page.locator(".z-label:visible").filter(has_text=re.compile(r"^\s*Añadir Destinatarios\s*$")).first.wait_for(
         state="visible", timeout=30000)
     t.anotar("TAD: formulario «Nueva Notificación Variable» abierto.")
+    return page
 
 
 def agregar_destinatario(page, cuit, t):
@@ -251,11 +251,11 @@ def agregar_documento(page, numero, t):
 
 def armar(page, datos, t):
     """1) a 3): deja el formulario completo, SIN confirmar ni enviar."""
-    abrir_formulario(page, t)
+    page = abrir_formulario(page, t)
     quien = agregar_destinatario(page, datos["cuit"], t)
     completar_texto(page, datos["referencia"], datos["mensaje"], t)
     hechos = [agregar_documento(page, d, t) for d in datos["documentos"]]
-    return {"destinatario": quien, "documentos": hechos}
+    return {"destinatario": quien, "documentos": hechos, "page": page}
 
 
 def confirmar(page, t):
@@ -293,7 +293,7 @@ def notificacion_generada(page):
     return re.sub(r"-+", "-", m.group(1)).upper() if m else None
 
 
-def generar_y_enviar(page, conocidos, carpeta, t):
+def generar_y_enviar(page, conocidos, carpeta, t, al_enviar=None):
     """4b) «Generar Notificación y enviar» (si pide firma: «Firmar con Certificado») → número → PDF.
     Nunca la manda dos veces: si ya figura generada, usa ese número; si GEDO dice «Primero deberá
     confirmar el contenido» (y no se generó nada), confirma de nuevo y reintenta una sola vez."""
@@ -304,6 +304,9 @@ def generar_y_enviar(page, conocidos, carpeta, t):
     while not numero:
         antes = gedo._numeros(page) | set(conocidos)
         boton = page.locator("button:visible").filter(has_text=re.compile(r"^\s*Generar Notificaci.n y enviar\s*$")).first
+        navegador.ultimo_control(t)                       # si lo descartaron (o ya quedó viejo), no sale
+        if al_enviar:
+            al_enviar()
         boton.click()
         t.anotar("TAD: «Generar Notificación y enviar»…")
         fin = time.time() + 300
@@ -355,13 +358,14 @@ def generar_y_enviar(page, conocidos, carpeta, t):
     pdf = None
     try:
         pdf = gedo.descargar_documento(page, numero, carpeta, t)
-    except Exception as e:
+    except (Exception, navegador.Cancelado) as e:         # ya salió: su número no se pierde
         t.anotar(f"TAD: no pude descargar {numero}: {e}")
     return numero, pdf
 
 
-def notificar(page, n, caso, cfg, t, carpeta, confirmar_envio=None, ensayo=False):
-    """Notifica por TAD. confirmar_envio(resumen) → True para enviar (si devuelve False, no se envía)."""
+def notificar(page, n, caso, cfg, t, carpeta, confirmar_envio=None, ensayo=False, al_enviar=None):
+    """Notifica por TAD. confirmar_envio(resumen) → True para enviar (si devuelve False, no se envía).
+    `al_enviar()` se llama justo antes de «Generar Notificación y enviar» (desde ahí puede haber salido)."""
     datos = leer_bloque(n)
     datos["referencia"] = datos["referencia"] or caso.get("expediente") or ""
     if len(datos["cuit"]) != 11:
@@ -371,6 +375,7 @@ def notificar(page, n, caso, cfg, t, carpeta, confirmar_envio=None, ensayo=False
     if not datos["mensaje"]:
         raise RuntimeError("Falta el texto (Mensaje) de la notificación TAD.")
     armado = armar(page, datos, t)
+    page = armado["page"]
     res = {"cuit": datos["cuit"], "empresa": datos["empresa"], "documentos": armado["documentos"],
            "destinatario": armado["destinatario"]}
     if ensayo:
@@ -383,6 +388,6 @@ def notificar(page, n, caso, cfg, t, carpeta, confirmar_envio=None, ensayo=False
         res["no_enviada"] = True
         return res
     conocidos = set(armado["documentos"]) | {datos["referencia"], caso.get("expediente") or ""}
-    numero, pdf = generar_y_enviar(page, conocidos, carpeta, t)
+    numero, pdf = generar_y_enviar(page, conocidos, carpeta, t, al_enviar)
     res.update(numero=numero, pdf=pdf)
     return res

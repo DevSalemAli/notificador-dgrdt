@@ -33,7 +33,7 @@ import trabajos    # noqa: E402
 from rutas import BASE, CASOS  # noqa: E402
 
 PUERTO = 8765
-VERSION = "2.1"
+VERSION = "2.2"
 
 
 def _token_persistente():
@@ -162,6 +162,18 @@ def _dentro_de_casos(ruta):
         return os.path.commonpath([r, os.path.realpath(CASOS)]) == os.path.realpath(CASOS)
     except Exception:
         return False
+
+
+_SADE = {"cuando": 0.0, "caido": ""}
+
+
+def sade_caido():
+    """¿Están caídos GEDO o Expediente Electrónico? Se pregunta por afuera del navegador, como mucho una vez por minuto y
+    sin demorar la respuesta: devuelve lo último que se supo («GEDO (error 503)») o ""."""
+    if time.time() - _SADE["cuando"] > 60:
+        _SADE["cuando"] = time.time()
+        threading.Thread(target=lambda: _SADE.update(caido=navegador.sade_caido()), daemon=True).start()
+    return _SADE["caido"]
 
 
 def estado_sesiones():
@@ -300,7 +312,8 @@ class Handler(BaseHTTPRequestHandler):
             import escritorio
             return self._json({"ok": True, "version": VERSION, "base": BASE, "remoto": self._es_remoto(),
                                "escritorio": escritorio.disponible(),      # video en vivo (Ventana remota fluida)
-                               "windows": os.name == "nt", **estado_sesiones(), "config": config.cargar()})
+                               "windows": os.name == "nt", **estado_sesiones(), "sade_caido": sade_caido(),
+                               "config": config.cargar()})
         if ruta == "/api/config":
             return self._json(config.cargar())
         if ruta == "/api/pantalla/stream":
@@ -431,6 +444,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         return self._json({"error": "no encontrado"}, 404)
 
+    def _crear(self, datos):
+        """Pone un trabajo en la cola. «repetido»: ese mismo caso ya se está haciendo, y se sigue ese."""
+        t = trabajos.crear(datos)
+        return self._json({"id": t.id, "repetido": t.datos is not datos})
+
     # ---------- POST ----------
     def do_POST(self):
         if not self._host_ok():
@@ -512,30 +530,26 @@ class Handler(BaseHTTPRequestHandler):
                     mal.append("falta el PDF de la presentación")
                 if mal:
                     return self._json({"error": "Revisá los datos: " + "; ".join(mal)}, 400)
-                t = trabajos.crear({k: body.get(k) for k in ("tipo", "caso", "datos", "archivos", "pasos", "re", "expediente", "texto", "prueba")})
-                return self._json({"id": t.id})
+                return self._crear({k: body.get(k) for k in ("tipo", "caso", "datos", "archivos", "pasos", "re", "expediente", "texto", "prueba")})
             if body.get("tipo") == "datos_sindicato":
                 if not (body.get("sigla") or "").strip():
                     return self._json({"error": "falta la sigla del sindicato"}, 400)
-                t = trabajos.crear({"tipo": "datos_sindicato", "sigla": str(body["sigla"])[:60], "caso": {"sigla": str(body["sigla"])[:60]}})
-                return self._json({"id": t.id})
+                return self._crear({"tipo": "datos_sindicato", "sigla": str(body["sigla"])[:60], "caso": {"sigla": str(body["sigla"])[:60]}})
             if body.get("tipo") == "buscar_mails":
                 # antes de notificar: los destinatarios de los mails ya enviados de este expediente
                 if not ((body.get("caso") or {}).get("expediente") or "").strip():
                     return self._json({"error": "falta el número de expediente"}, 400)
-                t = trabajos.crear({"tipo": "buscar_mails", "caso": body.get("caso") or {}})
-                return self._json({"id": t.id})
+                return self._crear({"tipo": "buscar_mails", "caso": body.get("caso") or {}})
             if body.get("tipo") == "traer_re":
                 # antes de notificar: traer de SADE/GEDO la presentación (RE) que acompaña a la PV
                 if not ((body.get("caso") or {}).get("expediente") or "").strip():
                     return self._json({"error": "falta el número de expediente"}, 400)
-                t = trabajos.crear({"tipo": "traer_re", "caso": body.get("caso") or {},
+                return self._crear({"tipo": "traer_re", "caso": body.get("caso") or {},
                                     "documentos": [str(x)[:80] for x in (body.get("documentos") or [])][:4]})
-                return self._json({"id": t.id})
-            if not (body.get("notificaciones") or []):
+            # (audiencia física: si vinieron las dos partes no hay a quién notificar, solo se genera y se vincula el acta)
+            if not (body.get("notificaciones") or []) and not body.get("acta_fisica"):
                 return self._json({"error": "no hay notificaciones"}, 400)
-            t = trabajos.crear(body)
-            return self._json({"id": t.id})
+            return self._crear(body)
         if ruta.startswith("/api/trabajos/") and ruta.endswith("/responder"):
             # respuesta a una pregunta del agente (ej. el número de EX correcto)
             t = trabajos.obtener(ruta.split("/")[3])
@@ -544,7 +558,7 @@ class Handler(BaseHTTPRequestHandler):
         if ruta.startswith("/api/trabajos/") and ruta.endswith("/cancelar"):
             t = trabajos.obtener(ruta.split("/")[3])
             if t:
-                t.cancelar = True
+                trabajos.cancelar(t)
             return self._json({"ok": bool(t)})
         if ruta == "/api/abrir":
             if os.name != "nt" or self._es_remoto():

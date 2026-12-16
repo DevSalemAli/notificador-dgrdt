@@ -27,6 +27,9 @@ DEFAULTS = {
     # Abrir expediente: frenar antes de firmar, de «Caratular» y de guardar los Datos de Control para mirarlo en la
     # Ventana remota. Se apaga solo cuando sale bien la primera apertura completa.
     "apertura_confirmar": True,
+    # Trabajo que se traba, trabajo que se descarta: minutos que puede estar parado (esperando que inicies sesión, que
+    # vuelva un servidor o que contestes) antes de descartarse solo. Después no se envía, no se firma y no se agenda nada.
+    "descartar_min": 10,
     # Impresión física (además del PDF)
     "imprimir": False,
     # Navegador de la ventana del notificador: auto (Chrome → Edge → Chromium propio), chrome, edge o chromium

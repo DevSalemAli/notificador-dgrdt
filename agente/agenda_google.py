@@ -15,6 +15,8 @@ import re
 import time
 import unicodedata
 
+import navegador
+
 DIAS = ["LUNES", "MARTES", "MIÉRCOLES", "JUEVES", "VIERNES", "SÁBADO", "DOMINGO"]
 MOTIVOS = ["SALARIALES", "ART 223 BIS", "CONDICIONES LABORALES", "PREMIOS", "OTROS", "SIN ESPECIFICAR",
            "SOSTENIMIENTO DE TRABAJO", "APLICACION DE CCT", "CERTIF LIBRE CONFLICT COLEC"]
@@ -127,7 +129,7 @@ def _pagina(ctx, url_parcial, url, t):
             p.bring_to_front()
             return p
     p = ctx.new_page()
-    p.goto(url, wait_until="domcontentloaded")
+    navegador.ir(p, url)
     return p
 
 
@@ -145,22 +147,27 @@ def cerrar_pestanias(ctx, cfg):
     return len(suyas)
 
 
-def _esperar_google(page, t, timeout_s=900):
-    import navegador
-    avisado = False
-    fin = time.time() + timeout_s
-    while time.time() < fin:
-        u = page.url or ""
-        if "docs.google.com" in u and "accounts.google" not in u:
-            if avisado:
-                navegador.fin_espera(t)
-                t.anotar("Google: sesión iniciada, sigo.")
+def _esperar_google(page, t, url):
+    """Espera a que esté abierto el documento, con la sesión iniciada. Pasado el límite, el trabajo se descarta."""
+    e = navegador.Espera(t, "Google")
+    pedida = time.time()
+    while True:
+        u, codigo = page.url or "", navegador.caido(page)
+        if "docs.google.com" in u and "accounts.google" not in u and not codigo:
+            e.termino("Google: sesión iniciada, sigo." if e.login else "Google: volvió a andar, sigo.")
             return
-        if not avisado and "accounts.google" in u:
-            navegador.avisar_espera(t, "✋ Google pide iniciar sesión: hacelo en la ventana del notificador (espero).")
-            avisado = True
-        navegador.pausa(page, 1.5)   # no time.sleep: así page.url se actualiza
-    raise RuntimeError("Google no inició sesión a tiempo.")
+        if codigo:
+            e.avisar(f"⏳ Google no anda ({codigo}). Pruebo de nuevo cada 20 segundos y, si vuelve, sigo.")
+            if time.time() - pedida > 20:
+                navegador.ir(page, url)
+                pedida = time.time()
+        elif "accounts.google" in u and not e.login:
+            try:
+                page.bring_to_front()
+            except Exception:
+                pass
+            e.avisar("✋ Google pide iniciar sesión: hacelo en la Ventana remota (espero).", login=True)
+        e.vuelta(page)
 
 
 # ----------------------------------------------------------------- PLANILLA
@@ -237,10 +244,10 @@ def _abrir_planilla(ctx, sheet_id, gid, t):
     """La pestaña de la planilla lista para escribir, parada en la hoja de los expedientes."""
     url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit#gid={gid}"
     page = _pagina(ctx, f"/spreadsheets/d/{sheet_id}", url, t)
-    _esperar_google(page, t)
+    _esperar_google(page, t, url)
     page.locator("#t-name-box").wait_for(state="visible", timeout=60000)
     if re.findall(r"gid=(\d+)", page.url or "")[-1:] not in ([], [gid]):
-        page.goto(url)                      # había quedado abierta en otra hoja («Lista Sindicatos»…)
+        navegador.ir(page, url)             # había quedado abierta en otra hoja («Lista Sindicatos»…)
         page.locator("#t-name-box").wait_for(state="visible", timeout=60000)
     time.sleep(1.5)
     return page
@@ -300,6 +307,7 @@ def agendar_apertura(ctx, url, caso, t, abierto=""):
     if fila is not None:
         return f"Ya estaba en la fila {fila + 1}"
     fila = _fila_libre(filas)
+    navegador.ultimo_control(t)
     _ir_a(page, f"A{fila + 1}")
     _tipear_fila(page, valores)
     for _ in range(6):                               # verificación: volver a leer
@@ -311,6 +319,22 @@ def agendar_apertura(ctx, url, caso, t, abierto=""):
             return f"Fila {fila + 1} nueva (apertura)" + ("" if valores[COL["H"]] else
                                                           f" · «{caso.get('sigla')}» no está en la lista de sindicatos: elegilo a mano")
     raise RuntimeError(f"Escribí la apertura en la fila {fila + 1} de la planilla pero no pude verificarla (revisala).")
+
+
+def _numero_de(doc):
+    """'IF-2026-01234567-GCABA-DGRDT' → '1234567' (para comparar documentos escritos con o sin ceros y espacios)."""
+    m = re.search(r"[A-Z]{2,6}\s*-\s*\d{4}\s*-\s*0*(\d{4,9})", str(doc or ""), re.I)
+    return m.group(1) if m else ""
+
+
+def _audiencia_cargada(f, fecha, doc):
+    """¿La fila ya tiene esa audiencia (la misma fecha, con el mismo documento o sin ninguno)? Devuelve su columna."""
+    for c in BLOQUES_AUD:
+        if len(f) > c and f[c].strip() and fecha_ddmmaaaa(f[c]) == fecha:
+            otro = _numero_de(f[c + 2]) if len(f) > c + 2 else ""
+            if not otro or not _numero_de(doc) or otro == _numero_de(doc):
+                return c
+    return None
 
 
 def agendar_planilla(ctx, url, datos, estado_mail, t):
@@ -346,6 +370,7 @@ def agendar_planilla(ctx, url, datos, estado_mail, t):
             doc,                                                    # M PV
             hoy_s,                                                  # N fecha notif.
         ]
+        navegador.ultimo_control(t)
         _ir_a(page, f"A{fila + 1}")
         _tipear_fila(page, valores)
         res = f"Fila {fila + 1} nueva (apertura)"
@@ -354,9 +379,13 @@ def agendar_planilla(ctx, url, datos, estado_mail, t):
         if fila_ex is None:
             raise RuntimeError("No encontré el expediente en la planilla para agregar la nueva audiencia.")
         f = filas[fila_ex]
+        ya = _audiencia_cargada(f, fecha_aud, doc)
+        if ya is not None:                    # la cargaste a mano (o un intento anterior): no se repite
+            return f"Fila {fila_ex + 1}: la audiencia del {fecha_aud} ya estaba cargada (columna {letra(ya)})"
         libre = next((c for c in BLOQUES_AUD if len(f) <= c or not f[c].strip()), None)
         if libre is None:
             raise RuntimeError("El expediente ya tiene las 16 audiencias cargadas en la planilla.")
+        navegador.ultimo_control(t)
         _ir_a(page, f"{letra(libre)}{fila_ex + 1}")
         _tipear_fila(page, [fecha_aud, True if virtual else False, doc, hoy_s])
         res = f"Fila {fila_ex + 1}: audiencia en columna {letra(libre)}"
@@ -384,6 +413,7 @@ def _marcar_estado(ctx, sheet_id, gid, caso, valor, t):
     if len(filas[fila_ex]) > COL_ESTADO and filas[fila_ex][COL_ESTADO].strip().lower() == valor.lower():
         return f"Fila {fila_ex + 1}: ya estaba en «{valor}» (columna {col})"
     page = _abrir_planilla(ctx, sheet_id, gid, t)
+    navegador.ultimo_control(t)
     _ir_a(page, f"{col}{fila_ex + 1}")
     page.keyboard.type(valor, delay=20)          # es un desplegable: escribir la opción exacta y Enter
     time.sleep(0.8)
@@ -504,6 +534,14 @@ def _tipear_marcado(page, texto):
         page.keyboard.type(contenido, delay=4)
 
 
+def _color(page, rgb):
+    """Pinta lo que está seleccionado."""
+    page.locator("#textColorButton").click(timeout=8000)
+    page.locator(".docs-material-colorpalette-cell").filter(
+        has=page.locator(f'[style*="rgb({rgb})"]')).locator("visible=true").first.click(timeout=8000)
+    time.sleep(0.4)
+
+
 def _final_en_rojo(page, marcado, t, salto=False):
     """Pone en rojo el final {{…}} del renglón recién escrito. Se pinta al final, seleccionándolo: si se escribiera
     en rojo, la viñeta también quedaría roja. `salto`: ya se apretó Enter (el cursor está en el renglón de abajo)."""
@@ -516,10 +554,7 @@ def _final_en_rojo(page, marcado, t, salto=False):
         page.keyboard.press("Shift+ArrowLeft")
     time.sleep(0.3)
     try:
-        page.locator("#textColorButton").click(timeout=8000)
-        page.locator(".docs-material-colorpalette-cell").filter(
-            has=page.locator('[style*="rgb(255, 0, 0)"]')).locator("visible=true").first.click(timeout=8000)
-        time.sleep(0.4)
+        _color(page, "255, 0, 0")
     except Exception:
         t.anotar("Aviso: no pude poner en rojo el final del renglón del Word (quedó en negro).")
         page.keyboard.press("Escape")
@@ -556,6 +591,9 @@ def agendar_seguimiento(ctx, url, datos, estado_mail, t, fecha=None):
     if not doc_id:
         raise RuntimeError("El link del Word de seguimiento no es válido.")
     pars = _parrafos(_descargar_docx(ctx, doc_id))
+    i, dia = _ya_anotado(pars, caso, marcado)
+    if i is not None:                         # lo anotaste a mano, o quedó de un intento anterior: no se repite
+        return _completar_renglon(ctx, doc_id, pars, i, marcado, dia, t)
     nota = ""
     if re.match(r"^\**\s*APERTURA\b", marcado, re.I):
         # la apertura ya tiene su propio renglón: el de la audiencia va sin «APERTURA» (como se hace a mano)
@@ -564,6 +602,85 @@ def agendar_seguimiento(ctx, url, datos, estado_mail, t, fecha=None):
             marcado = re.sub(r"^(\**)\s*APERTURA\s+", r"\1", marcado, flags=re.I)
             nota = f" (sin «APERTURA»: ya estaba anotada el {dia.lower()})"
     return _agregar_renglon(ctx, doc_id, marcado, pars, t, fecha) + nota
+
+
+RX_FECHA_HORA = re.compile(r"\b(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?\b(?:[^\d/]{1,12}(\d{1,2})(?:[:.](\d{2}))?\s*H)?", re.I)
+_RESOLVIO = {"CIERRE": r"\bCIERRE\b|\bSE CERRO\b|\bSE CIERRA\b", "RESERVA": r"\bRESERVA\b", "GUARDA TEMPORAL": r"\bGUARDA TEMPORAL\b",
+             "ACUERDO": r"\bACUERDO\b", "ACTO": r"\bACTO ADMINISTRATIVO\b|\bRESOLUCION\b|\bDISPOSICION\b"}
+
+
+def _que_dice(renglon):
+    """Lo que distingue a un renglón de otro del mismo expediente: las fechas y horas que nombra, y qué se resolvió."""
+    s = unicodedata.normalize("NFD", renglon or "").encode("ascii", "ignore").decode().upper()
+    s = re.sub(r"\b[A-Z]{2,6}\s*-\s*\d{4}\s*-\s*\d{5,9}[-\s]*GCABA\s*-\s*[A-Z0-9]+", " ", s)
+    fechas = {(int(d), int(m)): (int(h), int(mi or 0)) if h else None for d, m, h, mi in RX_FECHA_HORA.findall(s)}
+    return fechas, {k for k, rx in _RESOLVIO.items() if re.search(rx, s)}
+
+
+def _ya_anotado(pars, caso, marcado):
+    """¿Esto mismo ya está anotado en los últimos 3 días del Word (a mano, o por un intento anterior)? Es el mismo
+    expediente con la misma audiencia fijada o, si no se fijó ninguna, con la misma resolución. Devuelve (índice del
+    renglón, día) o (None, "")."""
+    k, dia, dias = clave_ex(caso.get("expediente")), "", 0
+    f = re.match(r"^\s*(\d{1,2})/(\d{1,2})", str(caso.get("audiencia_fecha") or ""))
+    fecha = (int(f.group(1)), int(f.group(2))) if f else None
+    h = re.match(r"^\s*(\d{1,2})(?:[:.](\d{2}))?", str(caso.get("audiencia_hora") or ""))
+    hora = (int(h.group(1)), int(h.group(2) or 0)) if h else None
+    resolvio = _que_dice(marcado)[1]
+    for i, p in enumerate(pars):
+        if _fecha_de(p) and " al " not in p:
+            dia, dias = p, dias + 1
+            if dias > 3:
+                break
+        elif k and clave_ex(p) == k:
+            fechas, dijo = _que_dice(p)
+            if fecha in fechas and (not hora or fechas[fecha] in (None, hora)) or not fecha and resolvio & dijo:
+                return i, dia
+    return None, ""
+
+
+def _completar_renglon(ctx, doc_id, pars, i, marcado, dia, t):
+    """El renglón ya estaba. Si había quedado algo pendiente al final (en rojo), lo actualiza con lo que se hizo ahora."""
+    viejo = re.search(r"PENDIENTE (?:NOTIF\. EN GEDO|TAD|VINCULAR)\b.*$", pars[i])
+    queda = re.search(r"\{\{(.+?)\}\}\s*$", marcado)
+    nuevo = queda.group(1) if queda else "VINCULADO." if re.search(r"\bVINCULAD[OA]", marcado) else ""
+    if not viejo or viejo.group(0).strip() == nuevo:
+        return f"Ya estaba anotado el {dia.lower()}: no lo repito"
+    viejo = viejo.group(0).strip()
+    page = _abrir_word(ctx, doc_id, t)
+    navegador.ultimo_control(t)
+    _buscar_en_docs(page, viejo, 1 + sum(p.count(viejo) for p in pars[:i]))      # queda seleccionado
+    if not queda:
+        _color(page, "0, 0, 0")
+        if _negrita_activa(page):
+            page.keyboard.press("Control+b")
+            time.sleep(0.2)
+    if nuevo:
+        page.keyboard.type(nuevo, delay=4)
+    else:
+        page.keyboard.press("Delete")
+    k = clave_ex(pars[i])
+    for _ in range(12):
+        time.sleep(5)
+        try:
+            ahora = [p for p in _parrafos(_descargar_docx(ctx, doc_id), i + 12) if clave_ex(p) == k]
+        except Exception:
+            continue
+        if ahora and not any(viejo in p for p in ahora):
+            return f"Completé el renglón del {dia.lower()}: «{nuevo or 'sin pendientes'}»"
+    raise RuntimeError("Cambié el final del renglón en el Word de seguimiento pero todavía no lo veo guardado (revisalo).")
+
+
+def _abrir_word(ctx, doc_id, t):
+    """La pestaña del Word de seguimiento lista para escribir."""
+    url = f"https://docs.google.com/document/d/{doc_id}/edit"
+    page = _pagina(ctx, f"/document/d/{doc_id}", url, t)
+    _esperar_google(page, t, url)
+    page.locator(".kix-appview-editor").first.wait_for(state="visible", timeout=60000)
+    time.sleep(2.5)
+    page.locator(".kix-appview-editor").first.click(position={"x": 200, "y": 150})
+    time.sleep(0.4)
+    return page
 
 
 def _apertura_anotada(pars, ex):
@@ -624,13 +741,8 @@ def _agregar_renglon(ctx, doc_id, marcado, pars, t, fecha=None):
     semana_actual = bool(pars) and _fecha_de(pars[0]) is not None and " al " in pars[0] and \
         (_fecha_de(pars[0]) == hoy - dt.timedelta(days=hoy.weekday()))
 
-    page = _pagina(ctx, f"/document/d/{doc_id}", f"https://docs.google.com/document/d/{doc_id}/edit", t)
-    _esperar_google(page, t)
-    page.locator(".kix-appview-editor").first.wait_for(state="visible", timeout=60000)
-    time.sleep(2.5)
-    page.locator(".kix-appview-editor").first.click(position={"x": 200, "y": 150})
-    time.sleep(0.4)
-
+    page = _abrir_word(ctx, doc_id, t)
+    navegador.ultimo_control(t)
     if i_dia is not None:
         # Hay encabezado de hoy: el renglón va primero en el bloque del día.
         # Se escribe al principio del primer renglón del día (hereda la viñeta y el formato).

@@ -156,6 +156,11 @@
   .pasoI.esperando{border-color:var(--warn-bd);background:var(--warn-bg)}
   .pasoI a{font-size:12px}
   .pasoI > div:last-child{flex:1;min-width:0}
+  .pasosPie{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:2px;font-size:12.5px;color:var(--text-2)}
+  .pasosPie .vence{flex:1;min-width:0} .pasosPie .vence.ya{color:var(--err);font-weight:700}
+  .curso{border:1px solid var(--border-strong);border-radius:var(--r);background:#121a26;margin:0 0 10px;padding:10px 12px;font-size:13px}
+  .curso summary{cursor:pointer;line-height:1.45} .curso summary .muted{font-size:12px}
+  .curso.ok{border-color:var(--ok-bd)} .curso.mal{border-color:var(--err-bd);background:var(--err-bg)} .curso.ojo{border-color:var(--warn-bd)}
   .nube{display:flex;flex-direction:column;gap:7px;padding:10px;border:1px solid var(--border-strong);border-radius:var(--r-sm);background:var(--surface-2)}
   .nube .tt{font-weight:600;font-size:13px;color:var(--text)}
   .nube input[type=text],.nube input[type=password]{width:100%;box-sizing:border-box;font-family:inherit;font-size:13px}
@@ -393,6 +398,7 @@
   <!-- COLUMNA 3 · EXTRAS Y ACCIONES -->
   <aside class="col col-side">
     <div class="panel-title">📋 Extras y acciones</div>
+    <div id="cursoBox" aria-live="polite"></div>
     <div class="muted solo-ap" id="apHint">Acá aparecen la <b>referencia para GEDO</b>, el botón para abrir el expediente y el <b>texto de la apertura</b>, listo para copiar.</div>
     <div class="solo-ap" id="apPanel" style="display:none">
       <div id="apRefWrap"></div>
@@ -785,6 +791,9 @@ function parseRetryDelay(data){
 let UI = { ref:null, interno:null, notifs:[] };   // referencias a los campos editables del resultado
 const FILE_TXT = {};   // nombre de archivo -> texto extraído del PDF (para los controles)
 const FILE_NUM = {};   // nombre de archivo -> número de documento (PV-..., IF-..., etc.)
+const FILE_FIRMA = {}; // nombre de archivo -> fecha de su firma digital ({d,m,a}; null = sin firmar, o sea que no pasó por GEDO)
+const FILE_ESC = {};   // nombre de archivo -> true si es un escaneo o una foto (no tiene texto)
+let TEXTOS = Promise.resolve();   // la lectura local de los PDF que se subieron
 let FILES = [];
 let CONV = [];            // conversación con la IA (para corregir por chat)
 let SCROLL_NEXT = false;  // si el próximo render debe centrar el resultado
@@ -799,7 +808,7 @@ fileInput.onchange=e=>{addFiles(e.target.files);fileInput.value="";};
 function addFiles(list){
   [...list].forEach(f=>{ if((f.type==="application/pdf"||/\.pdf$/i.test(f.name)) && !FILES.some(x=>x.name===f.name&&x.size===f.size)) FILES.push(f); });
   renderFiles();
-  extraerTextos();
+  TEXTOS=TEXTOS.then(extraerTextos);
 }
 function renderFiles(){
   const box=$("fileList"); box.innerHTML="";
@@ -808,7 +817,7 @@ function renderFiles(){
     d.innerHTML=`<span class="ic">📄</span><span class="fname ver" title="Ver el PDF">${escapeHtml(f.name)}</span>`;
     d.querySelector(".fname").onclick=()=>{ try{ window.open(URL.createObjectURL(f), "_blank"); }catch(e){ toast("No se pudo abrir el PDF","err"); } };
     const rm=document.createElement("button"); rm.className="frm"; rm.textContent="✕"; rm.title="Quitar";
-    rm.onclick=()=>{ FILES.splice(i,1); delete FILE_TXT[f.name]; delete FILE_NUM[f.name]; renderFiles(); refrescarAdjuntos(); };
+    rm.onclick=()=>{ FILES.splice(i,1); [FILE_TXT,FILE_NUM,FILE_FIRMA,FILE_ESC].forEach(x=>delete x[f.name]); renderFiles(); refrescarAdjuntos(); };
     d.appendChild(rm); box.appendChild(d);
   });
 }
@@ -842,6 +851,13 @@ async function textoPdf(file){
   }
   return out;
 }
+// Cuándo se firmó digitalmente el PDF (la firma que le pone GEDO) → {d,m,a}; null si no está firmado.
+async function firmaPdf(file){
+  const s=new TextDecoder("latin1").decode(await file.arrayBuffer());
+  if(!s.includes("/ByteRange")) return null;
+  const u=[...s.matchAll(/\/M ?\(D:(\d{8})/g)].map(m=>m[1]).sort().pop();
+  return u ? {d:+u.slice(6), m:+u.slice(4,6), a:+u.slice(0,4)} : {};
+}
 // Números de documento GCABA: PV-2026-49127053-GCABA-DGRDT, EX-2026-49118422- -GCABA-DGRDT, RESOL-2026-123-GCABA-SECTE…
 const NUM_RE=/\b([A-Z]{2,6})\s*-\s*(\d{4})\s*-\s*(\d{2,9})(?:\s*-\s*)+GCABA\s*-\s*([A-Z0-9]+)\b/g;
 function numerosEn(txt){
@@ -860,9 +876,10 @@ async function extraerTextos(){
     if(FILE_TXT[f.name]!==undefined) continue;
     FILE_TXT[f.name]="";
     FILE_NUM[f.name]=numDeNombre(f.name);
+    try{ FILE_FIRMA[f.name]=await firmaPdf(f); }catch(e){}
     try{
       const t=await textoPdf(f);
-      FILE_TXT[f.name]=t;
+      FILE_TXT[f.name]=t; FILE_ESC[f.name]=t.replace(/\s/g,"").length<300;
       if(!FILE_NUM[f.name]) FILE_NUM[f.name]=numDeTexto(t)||"";
     }catch(e){ /* sin texto: igual se puede notificar */ }
   }
@@ -918,6 +935,8 @@ function validar(){
   if(!LAST_OUT) return [];
   const res=[]; const add=(nivel,msg)=>res.push({nivel,msg});
   const faltaRe=reFaltantes();
+  const fa=fechaDeActa(LAST_OUT);
+  if(fa && fa.dice) add("aviso",`El acta dice que la audiencia fue el ${fa.dice.d} de ${MESES[fa.dice.m-1]} de ${fa.dice.a}, pero se firmó en GEDO en ${MESES[fa.m-1]}: parece un error de tipeo del acta. En el mail puse ${fechaDMA(fa,true)}.`);
   if(ASIG && ASIG.ex===LAST_OUT.expediente && ASIG.msg) add("aviso", ASIG.msg+" Si notificás igual, la vinculación y el pase quedan para hacer a mano.");
   if(faltaRe.length) add("aviso","La PV menciona "+faltaRe.join(", ")+" y no está entre los PDF: traelo con «📥 Traer el RE» y revisalo antes de notificar (de ahí salen los datos de la empresa).");
   const hayTexto=Object.values(FILE_TXT).some(t=>t && t.length>40);
@@ -1143,8 +1162,9 @@ async function runTurn(onMsg, tarea){
       activos.set(model, a);
       decir((typeof previo==="string" ? previo+" " : "") + (activos.size>1 ? "Sumo otro modelo en paralelo ("+model+")…" : (idx===1 ? "Leyendo los documentos con IA ("+model+")…" : "Probando con "+model+"…")));
       clearTimeout(tRespaldo); tRespaldo=setTimeout(lanzar, espera);
-      probarModelo(model, a.ctl.signal, tarea).catch(e=>({ok:false, tipo:"otro", msg:String(e&&e.message||e)})).then(r=>{
+      probarModelo(model, a.ctl.signal, tarea).catch(e=>({ok:false, tipo:"otro", msg:String(e&&e.message||e)})).then(async r=>{
         clearTimeout(a.tm); activos.delete(model);
+        if(r.ok && !tarea) await Promise.race([TEXTOS, sleep(5000)]);      // los controles usan el texto de los PDF
         if(fin) return;
         if(r.ok){
           marcarOk(model);
@@ -1242,7 +1262,44 @@ function resultadoDeActa(){
   return v==="guarda temporal" ? "GUARDA TEMPORAL" : v==="reserva" ? "RESERVA" : "CIERRE";
 }
 
+const ES_ACTA=["reserva","nueva_audiencia_acta","acta_firma_nueva_fecha","cierre_empresa_ausente"];   // escenarios que salen de un acta
+const MESES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const _diasEntre=(x,y)=>Math.round((new Date(x.a,x.m-1,x.d)-new Date(y.a,y.m-1,y.d))/864e5);      // de `y` a `x`
+const hoyDMA=()=>{ const h=new Date(); return {d:h.getDate(), m:h.getMonth()+1, a:h.getFullYear()}; };
+// Cuándo fue la audiencia del acta («a los 15 días del mes de diciembre de 2026») → {d,m,a}. Sale del texto del PDF o, si es
+// un escaneo, de lo que leyó la IA. A veces el acta queda con el mes de otra anterior («…del mes de septiembre…»): ahí vale
+// la fecha en que se firmó en GEDO, y en `dice` queda la que está escrita, para avisar.
+function fechaDeActa(out){
+  if(!out || !ES_ACTA.includes(out.escenario)) return null;
+  let f=null, firma=null;
+  for(const [nombre,txt] of Object.entries(FILE_TXT)){
+    const m=/\ba(?:l| los) (\d{1,2}) ?[º°o]?(?: ?\([a-z ]+\))? ?dias?,? del mes de ([a-z]+),? del? (?:ano )?(\d{4})/.exec(_norm(txt));
+    const mes=m?MESES.indexOf(m[2].replace("setiembre","septiembre"))+1:0;
+    if(mes && (f=apFecha(`${m[1]}/${mes}/${m[3]}`))){ firma=FILE_FIRMA[nombre]; break; }
+  }
+  if(!f){
+    f=apFecha(out.acta_fecha); if(!f) return null;
+    const esc=FILES.filter(x=>FILE_ESC[x.name]); firma=esc.length===1?FILE_FIRMA[esc[0].name]:null;
+  }
+  const cerca=x=>{ const n=_diasEntre(firma,x); return n>=0 && n<=15; };
+  if(!firma || !firma.a || cerca(f)) return f;
+  const c=apFecha(`${f.d}/${firma.m}/${firma.a}`);
+  return {...(c && cerca(c) ? c : firma), dice:f};
+}
+const fechaDMA=(f,largo)=>`${f.d}/${f.m}/${largo?f.a:String(f.a).slice(2)}`;
+// Si el acta es de otro día, el mail no puede decir «en el día de la fecha»: va «en el día 15/12/26».
+function ponerFechaActa(out){
+  const f=fechaDeActa(out); if(!f) return;
+  const dias=_diasEntre(hoyDMA(),f), mal=f.dice && new RegExp(`(^|[^\\d/])0?${f.dice.d}/0?${f.dice.m}/(${f.dice.a}|${String(f.dice.a).slice(2)})(?![\\d/])`,"g");
+  (out.notificaciones||[]).forEach(n=>{
+    if(dias>=1 && dias<=90) n.cuerpo=String(n.cuerpo||"").replace(/en el d[ií]a de la fecha/gi, "en el día "+fechaDMA(f));
+    if(mal) ["asunto","cuerpo"].forEach(k=>{ n[k]=String(n[k]||"").replace(mal,(_,antes,anio)=>antes+fechaDMA(f,anio.length===4)); });
+  });
+}
+
 function render(out){
+  if(AUTO.corriendo && AUTO.caso!==claveCaso(out)) soltarCaso();      // es otro caso: el que está en marcha sigue arriba
+  ponerFechaActa(out);
   LAST_OUT = out;
   $("pillEsc").textContent = ESC_LABEL[out.escenario] || out.escenario || "Notificación";
   const det=[out.expediente, out.sindicato, out.empresa].filter(Boolean).join("  ·  ");
@@ -1457,7 +1514,14 @@ function sesionVencida(){
   const cb=$("agenteCfgBox"); if(cb){ cb.style.display="none"; delete cb.dataset.armado; }
   renderAuto();
 }
-const AUTO = { corriendo:false, cfg:null, ses:{}, tid:null };
+// corriendo / tid / caso: el trabajo del caso que está en pantalla. Si pasás a otro caso, el trabajo sigue en la tarjeta de
+// arriba (CURSO) y podés preparar y mandar el siguiente: el agente los hace de a uno.
+const AUTO = { corriendo:false, cfg:null, ses:{}, tid:null, caso:"" };
+const CURSO = new Map();                 // id → último estado de los trabajos que no son del caso en pantalla
+const FINAL = ["ok","con_errores","error","cancelado"];
+const claveCaso = o => { o=o||LAST_OUT||{}; return [o.expediente, o.documento_notificado || ((o.notificaciones||[])[0]||{}).asunto].join("|"); };
+// El trabajo en marcha deja de ser «el del caso en pantalla» (empezaste otro): pasa a la tarjeta de arriba.
+function soltarCaso(){ AUTO.corriendo=false; AUTO.tid=null; AUTO.caso=""; }
 let AGENTE_INI = false;
 async function api(path, opts){
   opts=opts||{};
@@ -1475,6 +1539,7 @@ function iniciarAgente(){
   setInterval(()=>{ if(!document.hidden) refrescarEstado(); }, 6000);
   ponerSubtitulo();
   apAlConectar();
+  retomarTrabajos();
 }
 // Busca el agente de esta PC desde la web publicada. espera = ms máximos (el navegador puede pedir permiso).
 async function conectarAgente(espera){
@@ -1542,7 +1607,7 @@ function renderConectar(box){
 async function refrescarEstado(){
   if(!AGENTE.on) return;
   try{
-    const e=await api("/api/estado"); AUTO.cfg=e.config; AUTO.base=e.base; AUTO.version=e.version; AUTO.escritorio=!!e.escritorio; AUTO.ses={chrome:e.chrome, outlook:e.outlook, gedo:e.gedo};
+    const e=await api("/api/estado"); AUTO.cfg=e.config; AUTO.base=e.base; AUTO.version=e.version; AUTO.escritorio=!!e.escritorio; AUTO.ses={chrome:e.chrome, outlook:e.outlook, gedo:e.gedo, sadeCaido:e.sade_caido||""};
     // la clave de Gemini guardada en el agente se recupera sola en este navegador
     if(!getKey() && e.config && e.config.gemini_key){
       localStorage.setItem("dgrdt_gemini_key", e.config.gemini_key);
@@ -1559,7 +1624,9 @@ function pintarSesiones(){
   const s=AUTO.ses||{};
   if(s.caido){ b.innerHTML='<span class="s no">⚠️ '+(AGENTE.remoto?"El agente en la nube no responde (¿servidor apagado o sin internet?)":"El agente no responde — abrí «Notificador DGRDT» del escritorio")+'</span>'; return; }
   const pill=(ok,txt,falta)=>`<span class="s ${ok?"ok":"no"}" ${ok?"":'data-login="1"'} title="${ok?"":"Clic para abrir la ventana e iniciar sesión"}">${ok?"✓ "+txt:"⚠️ "+falta}</span>`;
-  b.innerHTML=pill(s.outlook,"Outlook","Outlook: iniciá sesión")+pill(s.gedo,"GEDO","GEDO: iniciá sesión");
+  b.innerHTML=pill(s.outlook,"Outlook","Outlook: iniciá sesión")+(s.sadeCaido
+    ? `<span class="s no" title="Es el servidor del Gobierno, no tu sesión">⛔ Caído: ${escapeHtml(s.sadeCaido)}</span>`
+    : pill(s.gedo,"GEDO","GEDO: iniciá sesión"));
   b.querySelectorAll('[data-login]').forEach(el=>el.onclick=()=>{
     if(AGENTE.remoto) abrirVista();   // se ve la ventana del servidor
     api("/api/navegador",{method:"POST",body:"{}"})
@@ -1664,14 +1731,17 @@ async function traerRe(nums){
   const o=LAST_OUT||{};
   if(!o.expediente){ toast("Falta el número de expediente","err"); return; }
   if(AUTO.corriendo){ toast("Esperá a que el agente termine lo que está haciendo","err"); return; }
-  AUTO.corriendo=true; revalidar();
+  const quien=claveCaso(o);
+  AUTO.corriendo=true; AUTO.caso=quien; revalidar();
   const b=$("btnTraerRe"); if(b){ b.disabled=true; b.textContent="⏳ Buscando en SADE…"; }
   let traidos=0, t=null;
   try{
     const caso={ expediente:o.expediente, sigla:o.sigla||"", sindicato:o.sindicato||"", empresa:o.empresa||"",
       presentacion:o.presentacion||"", documento_notificado:o.documento_notificado||"" };
     const r=await api("/api/trabajos",{method:"POST", body:JSON.stringify({tipo:"traer_re", caso, documentos:nums||[]})});
+    AUTO.tid=r.id;
     t=await seguirTrabajo(r.id, {silencioso:true});
+    if(AUTO.caso!==quien) return;        // mientras tanto pasaste a otro caso
     for(const d of ((t.resultado||{}).documentos||[])){
       const resp=await fetch(AGENTE.base+"/api/archivo?ruta="+encodeURIComponent(d.archivo),{ headers:{"X-Agente-Token":AGENTE.token} });
       if(!resp.ok) continue;
@@ -1679,7 +1749,8 @@ async function traerRe(nums){
       if(!FILES.some(x=>x.name===f.name)){ FILES.push(f); traidos++; }
     }
   }catch(e){ toast("No se pudo traer el RE: "+e.message,"err"); }
-  finally{ AUTO.corriendo=false; }
+  finally{ if(AUTO.caso===quien) soltarCaso(); }
+  if(claveCaso()!==quien) return;
   const asig=t && t.resultado && t.resultado.asignacion;
   ASIG = (asig && asig!=="ok") ? { ex:o.expediente, msg:asig } : null;
   if(traidos){
@@ -1690,7 +1761,7 @@ async function traerRe(nums){
   }else{
     renderAuto(); revalidar();
     if(t) pintarPasos(t);   // que se vea qué pasó
-    toast(asig && asig!=="ok" ? asig : "No pude traer el RE: mirá los pasos","err");
+    if(!(t && t.descartado)) toast(asig && asig!=="ok" ? asig : "No pude traer el RE: mirá los pasos","err");
   }
 }
 
@@ -1699,6 +1770,7 @@ async function traerRe(nums){
 // la empresa casi nunca está en el acta: el agente lo busca en los enviados de relaciones.laborales@ por el número de EX.
 const MAILS_EX = {};          // expediente → resultado de la búsqueda en Outlook
 const MAILS_AUTO = new Set(); // expedientes que ya se buscaron solos (para no repetir)
+const MAILS_HAY = new Map();  // expediente → búsqueda en marcha (va aparte: no traba ni espera a lo demás)
 function _destinoMail(){ return UI.notifs.find(u=>!u.esTAD && /FALTA/i.test(u.dest.value)) || UI.notifs.find(u=>!u.esTAD) || null; }
 function pintarMails(){
   const box=$("mailsBox"); if(!box) return;
@@ -1708,12 +1780,18 @@ function pintarMails(){
   const ausente=o.escenario==="nueva_audiencia_acta";
   if(!ex || !u || !(falta || ausente || MAILS_EX[ex])){ box.innerHTML=""; box.className=""; return; }
   const r=MAILS_EX[ex];
+  if(MAILS_HAY.has(ex)){
+    const b=MAILS_HAY.get(ex);
+    box.className="reBox suave"; box.textContent=b.txt;
+    if(b.login && AGENTE.remoto){ const v=document.createElement("button"); v.className="btn sm"; v.textContent="🖥️ Abrir la Ventana remota"; v.onclick=()=>abrirVista(); box.append(document.createElement("br"), v); }
+    return;
+  }
   if(!r){
     box.className="reBox suave";
     box.innerHTML=`${ausente?"Una parte no compareció: va un solo mail a las dos. ":""}${falta?"Falta un email. ":""}<a href="#" id="lnkMails">🔎 Buscar en Outlook los mails anteriores de este expediente</a>`;
     $("lnkMails").onclick=e=>{ e.preventDefault(); buscarMails(); };
     // solo: parte ausente con el email faltante → se busca sin que lo pidas (una vez por expediente)
-    if(ausente && falta && AGENTE.on && !AUTO.corriendo && !MAILS_AUTO.has(ex)){ MAILS_AUTO.add(ex); setTimeout(buscarMails, 400); }
+    if(ausente && falta && AGENTE.on && !MAILS_AUTO.has(ex)){ MAILS_AUTO.add(ex); setTimeout(buscarMails, 400); }
     return;
   }
   const ya=new Set(parseEmails(u.dest.value));
@@ -1722,7 +1800,7 @@ function pintarMails(){
   box.className="reBox";
   if(!(r.mails||[]).length){ box.innerHTML="📭 No encontré mails anteriores de este expediente en Outlook (enviados de relaciones.laborales@). Si la empresa no tiene email, notificala por TAD."; return; }
   box.innerHTML=`📬 Mails anteriores de este expediente en Outlook:`+
-    `<div style="margin:5px 0 4px;font-size:12.5px;line-height:1.5">${(r.mails||[]).slice(0,6).map(m=>"· "+escapeHtml((m.para||[]).join("; "))+" — <span class='muted'>"+escapeHtml((m.asunto||"").replace(/\s+/g," ").slice(0,80))+"</span>").join("<br>")}</div>`+
+    `<div style="margin:5px 0 4px;font-size:12.5px;line-height:1.5">${(r.mails||[]).slice(0,6).map(m=>"· "+escapeHtml((m.para||[]).join("; "))+" — <span class='muted'>"+escapeHtml(((m.cuando?m.cuando+" · ":"")+(m.asunto||"")).replace(/\s+/g," ").slice(0,110))+"</span>").join("<br>")}</div>`+
     (nuevos.length
       ? `<div style="display:flex;flex-direction:column;gap:3px;margin:4px 0">${nuevos.map((e,i)=>`<label class="chk" style="margin:0"><input type="checkbox" data-mail="${escapeHtml(e)}" checked> ${escapeHtml(e)}</label>`).join("")}</div>
          <button class="btn sm" id="btnAgregarMails">➕ Agregar a los destinatarios (un solo mail a ambas partes)</button>`
@@ -1742,20 +1820,27 @@ function pintarMails(){
   };
 }
 async function buscarMails(){
-  const o=LAST_OUT||{};
-  if(!o.expediente){ toast("Falta el número de expediente","err"); return; }
+  const ex=(LAST_OUT||{}).expediente;
+  if(!ex){ toast("Falta el número de expediente","err"); return; }
   if(!AGENTE.on){ toast("Conectate al agente para buscar en Outlook","err"); return; }
-  if(AUTO.corriendo){ toast("Esperá a que el agente termine lo que está haciendo","err"); return; }
-  AUTO.corriendo=true; revalidar();
-  const box=$("mailsBox"); if(box){ box.className="reBox suave"; box.textContent="⏳ Buscando en Outlook los mails anteriores de "+o.expediente+"… (unos 30 segundos)"; }
+  if(MAILS_HAY.has(ex)) return;
+  const decir=(txt, login)=>{ MAILS_HAY.set(ex,{txt, login:!!login}); pintarMails(); };
+  decir("⏳ Buscando en Outlook los mails anteriores de "+ex+"…");
+  let mal="";
   try{
-    const r=await api("/api/trabajos",{method:"POST", body:JSON.stringify({tipo:"buscar_mails", caso:{expediente:o.expediente}})});
-    const t=await seguirTrabajo(r.id, {silencioso:true});
-    if(t.estado==="ok" || (t.resultado||{}).mails) MAILS_EX[o.expediente]=t.resultado||{};
-    else toast("No pude buscar en Outlook: mirá los pasos","err");
-  }catch(e){ toast("No pude buscar en Outlook: "+e.message,"err"); }
-  finally{ AUTO.corriendo=false; }
-  renderAuto(); revalidar();
+    const r=await api("/api/trabajos",{method:"POST", body:JSON.stringify({tipo:"buscar_mails", caso:{expediente:ex}})});
+    const t=await seguirTrabajo(r.id, {aparte:true, alPintar:t=>{
+      const p=(t.pasos||[]).find(x=>x.estado==="esperando");
+      if(p) decir("✋ "+p.detalle, /iniciar sesi[oó]n/i.test(p.detalle||""));
+      else if(t.estado==="en_cola") decir("⏳ Enseguida busco en Outlook: el agente está en medio de otro paso ("+(((t.adelante||{}).paso)||"…")+").");
+      else decir("⏳ Buscando en Outlook los mails anteriores de "+ex+"…");
+    }});
+    if(t.estado==="ok" || (t.resultado||{}).mails) MAILS_EX[ex]=t.resultado||{};
+    else mal=t.descartado || t.error || ((t.pasos||[]).find(p=>p.estado==="error")||{}).detalle || "mirá la Ventana remota";
+  }catch(e){ mal=e.message; }
+  finally{ MAILS_HAY.delete(ex); }
+  if(mal) toast("No pude buscar en Outlook: "+mal,"err");
+  pintarMails(); revalidar();
 }
 
 async function lanzarAuto(){
@@ -1775,20 +1860,71 @@ async function lanzarAuto(){
   const avisos=v.filter(x=>x.nivel==="aviso").map(x=>"⚠️ "+x.msg).join("\n");
   const pase = ($("pVinc").checked && !$("pVinc").disabled && !cfg.modo_prueba)
     ? "\n\nDespués: vincular en "+((LAST_OUT&&LAST_OUT.expediente)||"el expediente")+" y hacer el pase a "+(cfg.pase_reparticion||"DGRDT")+" / "+(cfg.pase_sector||"COLECTIVA")+"." : "";
+  const otros=[...CURSO.values()].filter(t=>!FINAL.includes(t.estado)).length;
+  const turno = (otros ? `\n\n⏳ El agente está con otro trabajo: este queda en la cola y empieza apenas termine.` : "")+
+    ((AUTO.ses||{}).sadeCaido && !cfg.modo_prueba ? `\n\n⛔ Ahora está caído ${AUTO.ses.sadeCaido}. El agente prueba hasta ${cfg.descartar_min||10} minutos y, si no vuelve, descarta el trabajo sin enviar nada (también te ofrece mandar solo el mail).` : "");
   const login = faltan.length ? "\n\n🔐 Todavía no iniciaste sesión en "+faltan.join(" y ")+": el agente te lo va a pedir cuando llegue a ese paso (se abre sola la Ventana remota)." : "";
-  if(!confirm((cfg.modo_prueba?"🧪 MODO PRUEBA\n\n":"")+"Se va a ENVIAR:\n\n"+[resumen,tadsTxt].filter(Boolean).join("\n\n")+pase+(avisos?"\n\nAvisos:\n"+avisos:"")+login+"\n\n¿Confirmás?")) return;
-  AUTO.corriendo=true; revalidar();
+  if(!confirm((cfg.modo_prueba?"🧪 MODO PRUEBA\n\n":"")+"Se va a ENVIAR:\n\n"+[resumen,tadsTxt].filter(Boolean).join("\n\n")+pase+(avisos?"\n\nAvisos:\n"+avisos:"")+turno+login+"\n\n¿Confirmás?")) return;
+  const quien=claveCaso();
+  AUTO.corriendo=true; AUTO.caso=quien; revalidar();
   $("btnAuto").textContent="⏳ Trabajando…";
   try{
     const payload=await armarTrabajo();
     const r=await api("/api/trabajos",{method:"POST", body:JSON.stringify(payload)});
-    AUTO.tid=r.id;
+    if(AUTO.caso===quien) AUTO.tid=r.id;
+    if(r.repetido) toast("Ese caso ya se está haciendo: te muestro cómo va","ok");
     await seguirTrabajo(r.id);
   }catch(e){
     toast("No se pudo iniciar: "+e.message,"err");
   }finally{
-    AUTO.corriendo=false; const b=$("btnAuto"); if(b) b.textContent="🚀 Notificar automáticamente"; revalidar();
+    if(AUTO.caso===quien){ soltarCaso(); const b=$("btnAuto"); if(b) b.textContent="🚀 Notificar automáticamente"; revalidar(); }
   }
+}
+// Al conectarte (o recargar la página): lo que el agente está haciendo, y lo que se descartó solo y todavía no viste.
+const VISTOS_KEY="dgrdt_trabajos_vistos";
+function vistos(){ try{ return JSON.parse(localStorage.getItem(VISTOS_KEY)||"[]"); }catch(e){ return []; } }
+async function retomarTrabajos(){
+  let l=[]; try{ l=await api("/api/trabajos"); }catch(e){ return; }
+  if(!Array.isArray(l)) return;
+  const ya=new Set([...vistos(), ...getHist().filter(x=>x.out&&x.out.apertura).map(x=>x.out.tid)]);      // (las aperturas las retoma apAlConectar)
+  for(const x of l){
+    if(!["notificar","abrir_expediente"].includes(x.tipo) || x.id===AUTO.tid || x.id===AP.tid || CURSO.has(x.id) || ya.has(x.id)) continue;
+    if(!FINAL.includes(x.estado)) seguirTrabajo(x.id).catch(()=>{});
+    else if(x.descartado && !/^lo (descartaste|pediste|frenaste)/.test(x.descartado) && Date.now()-new Date(x.creado)<20*3600e3){
+      try{ CURSO.set(x.id, await api("/api/trabajos/"+x.id)); pintarCurso(); }catch(e){}
+    }
+  }
+}
+// Tarjetas de los trabajos que no son del caso en pantalla: en qué andan, la pregunta si necesitan algo, y «Descartar».
+function pintarCurso(){
+  const box=$("cursoBox"); if(!box) return;
+  for(const [id,t] of CURSO){
+    let d=$("curso_"+id);
+    if(!d){
+      d=document.createElement("details"); d.className="curso"; d.id="curso_"+id;
+      d.innerHTML=`<summary></summary><div class="pasos" id="pasos_${id}"></div>`;
+      box.appendChild(d);
+    }
+    const fin=FINAL.includes(t.estado), espera=(t.pasos||[]).find(p=>p.estado==="esperando");
+    const p=espera||(t.pasos||[]).find(x=>x.estado==="corriendo");
+    d.className="curso"+(t.estado==="ok"?" ok":fin?" mal":espera?" ojo":"");
+    d.firstElementChild.innerHTML=(fin?(t.estado==="ok"?"✅ ":t.descartado?"🗑️ ":"⚠️ "):espera?"✋ ":"🤖 ")+"<b>"+escapeHtml(t.titulo||"Trabajo del agente")+"</b> "+
+      `<span class="muted">${escapeHtml(fin?(t.estado==="ok"?"listo":t.descartado?"se descartó":"terminó con problemas"):t.estado==="en_cola"?"en la cola":p?p.titulo:"trabajando")}</span>`;
+    const abrir=espera?"espera":fin&&t.estado!=="ok"?"mal":"";          // se abre solo si te necesita o terminó mal (una vez)
+    if(abrir && d.dataset.abrio!==abrir){ d.dataset.abrio=abrir; d.open=true; }
+    pintarPasos(t, "pasos_"+id);
+    if(fin && !d.querySelector(".cerrar")){
+      const b=document.createElement("button"); b.className="btn gris sm cerrar"; b.style.marginTop="8px"; b.textContent="Cerrar";
+      b.onclick=()=>{ d.remove(); CURSO.delete(id); try{ localStorage.setItem(VISTOS_KEY, JSON.stringify([id,...vistos()].slice(0,60))); }catch(e){} };
+      d.appendChild(b);
+    }
+  }
+}
+async function descartarTrabajo(id, b){
+  if(!confirm("¿Descartar este trabajo?\n\nLo que ya se hizo queda hecho, pero no se envía, no se firma y no se agenda nada más.")) return;
+  b.disabled=true; b.textContent="⏳ Descartando…";
+  try{ await api("/api/trabajos/"+id+"/cancelar",{method:"POST", body:"{}"}); }
+  catch(e){ toast(e.message,"err"); b.disabled=false; b.textContent="🗑️ Descartar"; }
 }
 
 const ICO={pendiente:"○", corriendo:'<div class="spin sm"></div>', ok:"✅", error:"❌", omitido:"⏭️", esperando:"✋"};
@@ -1799,7 +1935,7 @@ const TITULO_BASE=document.title;
 let _avisoEspera="";
 function avisarEspera(t){
   const p=(t.pasos||[]).find(x=>x.estado==="esperando");
-  if(!p || ["ok","con_errores","error","cancelado"].includes(t.estado)){ document.title=TITULO_BASE; _avisoEspera=""; return; }
+  if(!p || FINAL.includes(t.estado)){ if(_avisoEspera.startsWith(t.id+":")){ document.title=TITULO_BASE; _avisoEspera=""; } return; }
   document.title="✋ "+(/sesi[oó]n/i.test(p.detalle||"")?"Iniciá sesión":"Te necesito")+" — Notificador";
   const k=t.id+":"+p.clave+":"+String(p.detalle||"").slice(0,40);
   if(_avisoEspera===k) return;
@@ -1820,10 +1956,17 @@ function pintarPasos(t, caja){
   const box=$(caja||"pasosBox"); if(!box) return;
   // se redibuja solo si algo cambió (si no, se borraría lo que estás escribiendo en una pregunta)
   avisarEspera(t);
-  const firma=JSON.stringify([t.estado,t.pasos,t.pregunta,t.error]);
-  if(box.dataset.firma===firma) return;
+  const ad=t.estado==="en_cola" ? (t.adelante||{}) : null;
+  const firma=JSON.stringify([t.estado,t.pasos,t.pregunta,t.error,t.descartado,ad&&[ad.cuantos,ad.titulo,ad.paso,ad.espera]]);
+  if(box.dataset.firma===firma){ pintarVence(box, t); return; }
   box.dataset.firma=firma;
   box.innerHTML="";
+  if(ad){
+    const d=document.createElement("div"); d.className="pasoI";
+    d.innerHTML=`<div class="ico">⏳</div><div><div class="tt">${ad.cuantos?"En la cola: "+(ad.cuantos>1?"hay "+ad.cuantos+" adelante":"hay uno adelante"):"Enseguida empieza"}</div>${
+      ad.titulo||ad.paso?`<div class="dd">${escapeHtml("Ahora está con "+(ad.titulo||"otro trabajo")+(ad.paso?": "+ad.paso:"")+(ad.espera?" — ✋ "+ad.espera:""))}</div>`:""}</div>`;
+    box.appendChild(d);
+  }
   (t.pasos||[]).forEach(p=>{
     const d=document.createElement("div"); d.className="pasoI "+p.estado;
     const links=(p.archivos||[]).map(a=> AGENTE.remoto
@@ -1841,10 +1984,16 @@ function pintarPasos(t, caja){
     }
     box.appendChild(d);
   });
-  if(["ok","con_errores","error","cancelado"].includes(t.estado)){
+  if(!FINAL.includes(t.estado)){
+    const pie=document.createElement("div"); pie.className="pasosPie";
+    pie.innerHTML='<span class="vence" role="timer"></span><button class="btn gris sm" type="button">🗑️ Descartar</button>';
+    pie.lastElementChild.onclick=e=>descartarTrabajo(t.id, e.currentTarget);
+    box.appendChild(pie); pintarVence(box, t);
+  }else{
     const fin=document.createElement("div"); fin.className="pasoI "+(t.estado==="ok"?"ok":"error");
     const previo=t.tipo==="traer_re" || t.tipo==="datos_sindicato";      // pasos previos: no hay carpeta del caso
-    fin.innerHTML=`<div class="ico">${t.estado==="ok"?"🎉":t.estado==="cancelado"?"🚫":"⚠️"}</div><div><div class="tt">${t.estado==="ok"?textoFin(t):t.estado==="cancelado"?"Cancelado":"Terminó con problemas"}</div>${t.error?`<div class="dd">${escapeHtml(t.error)}</div>`:""}</div>`;
+    const retomar=t.estado==="cancelado" && /^Quedó hecho.*Falta:/.test(t.quedo||"") ? ` Para retomarlo tocá «${t.tipo==="abrir_expediente"?"Abrir expediente":"Notificar"}» otra vez: hago solo lo que falta.` : "";
+    fin.innerHTML=`<div class="ico">${t.estado==="ok"?"🎉":t.estado==="cancelado"?"🗑️":"⚠️"}</div><div><div class="tt">${t.estado==="ok"?textoFin(t):t.estado==="cancelado"?escapeHtml(t.descartado?"Descartado: "+t.descartado:"Descartado"):"Terminó con problemas"}</div>${t.error?`<div class="dd">${escapeHtml(t.error)}</div>`:""}${t.quedo?`<div class="dd" style="color:var(--text-2)">${escapeHtml(t.quedo+retomar)}</div>`:""}</div>`;
     if(!AGENTE.remoto && !previo){   // en la nube no hay carpeta que abrir: los PDF están en los links de cada paso
       const b=document.createElement("button"); b.className="btn sec sm"; b.style.marginTop="6px"; b.textContent="📂 Abrir carpeta del caso";
       b.onclick=()=>api("/api/abrir",{method:"POST",body:JSON.stringify({ruta:t.carpeta})}).catch(e=>toast(e.message,"err"));
@@ -1852,6 +2001,13 @@ function pintarPasos(t, caja){
     }
     box.appendChild(fin);
   }
+}
+// Cuánto falta para que un trabajo que espera algo se descarte solo.
+function pintarVence(box, t){
+  const v=box.querySelector(".vence"); if(!v) return;
+  const s=t.vence_s;
+  v.textContent = s==null ? "" : s>0 ? `⏱️ Si no, se descarta solo en ${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}` : "⏱️ Se está por descartar…";
+  v.classList.toggle("ya", s!=null && s<90);
 }
 // Pregunta del agente dentro de un paso (ej. «el EX no existe en SADE: escribí el correcto»).
 const EJEMPLO_CAMPO={ expediente:"EX-AAAA-NNNNNNNN-GCABA-DGRDT", documento:"RE-AAAA-NNNNNNNN-GCABA-DGRDT", domicilio:"Calle y altura (ej.: CORRIENTES 1234)" };
@@ -1865,13 +2021,13 @@ function cajaPregunta(tid, q, sinFoco){
     inp.addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); const b=c.querySelector("button[data-accion=seguir]")||c.querySelector("button"); if(b) b.click(); } });
   }
   const row=document.createElement("div"); row.className="row";
-  (q.botones||[]).forEach((b,i)=>{
+  (q.botones||[]).filter(b=>sinFoco || b.accion!=="cancelar").forEach((b,i)=>{
     const btn=document.createElement("button"); btn.className="btn sm"+(i?" sec":""); btn.textContent=b.texto; btn.dataset.accion=b.accion;
     btn.onclick=async()=>{
       const resp={accion:b.accion};
       if(q.campo){ const v=c.querySelector("input").value.trim(); if(b.accion==="seguir" && !v && !q.opcional){ toast(q.campo==="domicilio"?"Escribí la dirección":"Escribí el número","err"); return; } resp[q.campo]=v; }
       row.querySelectorAll("button").forEach(x=>x.disabled=true); btn.textContent="⏳ Enviando…";
-      try{ await api("/api/trabajos/"+tid+"/responder",{method:"POST",body:JSON.stringify(resp)}); toast(b.accion==="cancelar"?"Cancelado":"Listo, sigo","ok"); }
+      try{ await api("/api/trabajos/"+tid+"/responder",{method:"POST",body:JSON.stringify(resp)}); toast(b.accion==="cancelar"?"Descartado":"Listo, sigo","ok"); }
       catch(e){ toast(e.message,"err"); row.querySelectorAll("button").forEach(x=>x.disabled=false); btn.textContent=b.texto; }
     };
     row.appendChild(btn);
@@ -1882,9 +2038,10 @@ function cajaPregunta(tid, q, sinFoco){
 
 // La misma pregunta, en una barra de la Ventana remota: mirás la pantalla y contestás sin cerrarla.
 function pintarPreguntaRemota(t){
-  const q=t && !["ok","con_errores","error","cancelado"].includes(t.estado) ? t.pregunta : null, k=q?t.id+JSON.stringify(q):"";
+  const q=t && !FINAL.includes(t.estado) ? t.pregunta : null, k=q?t.id+JSON.stringify(q):"";
   ["ePregunta","vPregunta"].forEach(id=>{            // la de video y la compatible
     const b=$(id); if(!b || (b.dataset.k||"")===k) return;
+    if(!q && !(b.dataset.k||"").startsWith(t.id)) return;      // la que se ve es de otro trabajo
     b.dataset.k=k; b.innerHTML=""; b.style.display=q?"flex":"none";
     if(!q) return;
     const tx=document.createElement("div"); tx.className="tx"; tx.textContent="✋ "+q.texto;
@@ -2356,6 +2513,8 @@ document.addEventListener("click", async e=>{
   }catch(err){ if(w) w.close(); toast(err.message,"err"); }
 });
 
+// Sigue un trabajo hasta que termina. Se ve en el panel del caso que está en pantalla (o en `caja`); si ya pasaste a otro
+// caso, en la tarjeta de arriba. `aparte`: solo avisa por `alPintar` (la búsqueda en Outlook).
 async function seguirTrabajo(id, opts){
   opts=opts||{};
   let ult=null;
@@ -2365,15 +2524,25 @@ async function seguirTrabajo(id, opts){
     catch(e){
       if(e.status!==404){ await sleep(1500); continue; }
       // el agente se reinició en el medio: ese trabajo ya no existe
-      t=Object.assign({id, pasos:[], resultado:{}}, ult, {estado:"error", pregunta:null, error:"El agente se reinició y este trabajo quedó cortado. Fijate hasta dónde llegó antes de repetirlo."});
+      t=Object.assign({id, pasos:[], resultado:{}}, ult, {estado:"cancelado", pregunta:null, vence_s:null, descartado:"el agente se reinició en el medio", quedo:"Fijate hasta dónde llegó antes de repetirlo."});
       t.pasos=t.pasos.map(p=>["corriendo","esperando"].includes(p.estado)?Object.assign({},p,{estado:"error"}):p);
     }
-    pintarPasos(t, opts.caja);
+    const enPantalla=opts.caja || (AUTO.tid===id && AUTO.corriendo ? "pasosBox" : "");
+    if(!opts.aparte){
+      if(enPantalla){ if(CURSO.delete(id) && $("curso_"+id)) $("curso_"+id).remove(); pintarPasos(t, enPantalla); }
+      else{ CURSO.set(id, t); pintarCurso(); }
+    }
     if(opts.alPintar) opts.alPintar(t);
-    if(["ok","con_errores","error","cancelado"].includes(t.estado)){
-      if(opts.silencioso) return t;
-      if(t.estado==="ok") toast("Notificación completa ✓","ok"); else toast("Terminó con problemas: revisá los pasos","err");
-      try{ const h=getHist(), u=h[ultimaNotif(h)]; if(u){ u.auto=t.estado; u.carpeta=t.carpeta; setHist(h); } }catch(e){}
+    if(FINAL.includes(t.estado)){
+      if(opts.silencioso || opts.aparte) return t;
+      const de=enPantalla?"":(t.titulo?t.titulo+": ":"");
+      if(t.estado==="ok") toast(de+"Notificación completa ✓","ok");
+      else if(t.estado==="cancelado") toast(de+"se descartó"+(t.descartado?" ("+t.descartado.slice(0,120)+")":""),"err");
+      else toast(de+"Terminó con problemas: revisá los pasos","err");
+      try{
+        const h=getHist(), ex=String(t.expediente||"").slice(0,16), i=h.findIndex(x=>x.out && !x.out.apertura && ex && String(x.out.expediente||"").startsWith(ex));
+        const u=h[i>=0?i:ultimaNotif(h)]; if(u){ u.auto=t.estado; u.carpeta=t.carpeta; setHist(h); }
+      }catch(e){}
       return t;
     }
     await sleep(1000);
@@ -2668,18 +2837,18 @@ function apSindicato(){
   if(!AGENTE.on){ apInfo("apLibreta","",`${nombre}: cuando te conectes al agente, busco sus datos en la libreta.`); return; }
   apInfo("apLibreta","",`${nombre} todavía no está en la libreta. <button type="button" class="op" id="apBuscarSind">🔎 Buscar sus datos en SADE</button>`);
   $("apBuscarSind").onclick=()=>apBuscarSindicato(sigla);
-  if(!AUTO.corriendo && AP.files.length) apBuscarSindicato(sigla);
+  if(!AP.corriendo && !AP.buscando && AP.files.length) apBuscarSindicato(sigla);
 }
 async function apBuscarSindicato(sigla){
   const k=apClave(sigla);
-  if(AUTO.corriendo){ toast("Esperá a que el agente termine lo que está haciendo","err"); return; }
-  AUTO.corriendo=true; AP.buscando=k; apSindicato(); apRevalidar(); revalidar();
+  if(AP.corriendo || AP.buscando){ toast("Esperá a que el agente termine lo que está haciendo","err"); return; }
+  AP.buscando=k; apSindicato(); apRevalidar();
   let t=null;
   try{
     const r=await api("/api/trabajos",{method:"POST", body:JSON.stringify({tipo:"datos_sindicato", sigla})});
     t=await seguirTrabajo(r.id, {silencioso:true, caja:"apPasos"});
   }catch(e){ toast("No pude buscar los datos del sindicato: "+e.message,"err"); }
-  finally{ AUTO.corriendo=false; AP.buscando=""; AP.buscados.add(k); }
+  finally{ AP.buscando=""; AP.buscados.add(k); }
   await apCargarLibreta();
   if(t && t.estado==="ok"){ const c=$("apPasos"); if(c){ c.innerHTML=""; delete c.dataset.firma; } }
   apSindicato(); apActualizarTextos(); apRevalidar(); revalidar();
@@ -2816,7 +2985,7 @@ function apRevalidar(){
   if(AP.texto) AP.texto.readOnly=AP.corriendo;        // el agente ya se llevó el texto: es el que va al Word
   const nt=$("apTextoNota"); if(nt) nt.textContent=apPasosSel().word?"✍️ Es el renglón que el agente anota en el Word de seguimiento: si lo cambiás acá, va como lo dejes.":"";
   const b=$("apGo");
-  if(b){ const errs=v.some(x=>x.nivel==="error"); b.disabled=errs||!apAlguno(apPasosSel())||AUTO.corriendo||AP.leyendo||!!(AP.re&&AP.ex&&AP.estado==="ok"); b.title=errs?"Corregí lo marcado en rojo":""; }
+  if(b){ const errs=v.some(x=>x.nivel==="error"); b.disabled=errs||!apAlguno(apPasosSel())||AP.corriendo||!!AP.buscando||AP.leyendo||!!(AP.re&&AP.ex&&AP.estado==="ok"); b.title=errs?"Corregí lo marcado en rojo":""; }
   return v;
 }
 
@@ -2873,7 +3042,7 @@ function apRenderAuto(){
 async function apLanzar(){
   const v=apRevalidar();
   if(v.some(x=>x.nivel==="error")){ toast("Corregí lo marcado en rojo antes de empezar","err"); return; }
-  if(AUTO.corriendo){ toast("Esperá a que el agente termine lo que está haciendo","err"); return; }
+  if(AP.corriendo || AP.buscando){ toast("Esperá a que el agente termine lo que está haciendo","err"); return; }
   if(!(parseFloat(AUTO.version)>=2)){ toast("El agente todavía no tiene esta función: hay que actualizarlo","err"); return; }
   const d=apDatos(), p=apPasosSel(), cfg=AUTO.cfg||{}, prueba=!!cfg.modo_prueba;
   const re=p.gedo?"":numSade($("apRe").value,"RE"), ex=p.caratular?"":numSade($("apEx").value,"EX");
@@ -2885,7 +3054,7 @@ async function apLanzar(){
   const avisos=v.filter(x=>x.nivel==="aviso").map(x=>"⚠️ "+x.msg).join("\n");
   const frena=!prueba && cfg.apertura_confirmar!==false && (p.gedo||p.caratular) ? "\n\n✋ El agente va a frenar antes de cada paso que no se puede deshacer, para que lo mires en la Ventana remota." : "";
   if(!confirm((prueba?"🧪 MODO PRUEBA (no se crea nada)\n\n":"")+"El agente va a:\n\n"+lineas.join("\n")+(avisos?"\n\n"+avisos:"")+frena+"\n\n¿Empiezo?")) return;
-  AUTO.corriendo=AP.corriendo=true; AP.estado=""; apRevalidar(); revalidar(); $("apGo").textContent="⏳ Trabajando…";
+  AP.corriendo=true; AP.estado=""; apRevalidar(); $("apGo").textContent="⏳ Trabajando…";
   try{
     const archivos=[]; for(const f of AP.files) archivos.push({nombre:f.name, base64:await fileToBase64(f)});
     const r=await api("/api/trabajos",{method:"POST", body:JSON.stringify({ tipo:"abrir_expediente", caso:{sigla:d.sigla, empresa:d.empresa_nombre, expediente:ex}, datos:d, archivos, pasos:p, re, expediente:ex, texto:AP.texto && AP.textoAMano?AP.texto.value:"" })});
@@ -2895,8 +3064,8 @@ async function apLanzar(){
   finally{ apSoltar(); }
 }
 function apSoltar(){
-  AUTO.corriendo=AP.corriendo=false; const b=$("apGo"); if(b) b.textContent=(AP.re||AP.ex)&&AP.estado!=="ok"?"📂 Seguir con lo que falta":"📂 Abrir expediente";
-  apRevalidar(); revalidar();
+  AP.corriendo=false; const b=$("apGo"); if(b) b.textContent=(AP.re||AP.ex)&&AP.estado!=="ok"?"📂 Seguir con lo que falta":"📂 Abrir expediente";
+  apRevalidar();
 }
 // Sigue el trabajo: el RE y el EX aparecen en el texto apenas SADE los da
 async function apSeguir(){
@@ -2911,7 +3080,7 @@ async function apSeguir(){
   if($("apCar") && AP.ex){ $("apCar").checked=false; $("apEx").value=AP.ex; $("apEx").style.display=""; }
   [["apVin","vincular"],["apXls","planilla"],["apDoc","word"]].forEach(([id,c])=>{ if($(id) && hecho(c)) $(id).checked=false; });
   if(t.estado==="ok" && AP.ex){ toast(hecho("planilla")||hecho("word")?"Expediente abierto y agendado ✓":"Expediente abierto ✓ Ya podés copiar el texto","ok"); $("apTextoBox").scrollIntoView({behavior:"smooth", block:"center"}); }
-  else if(t.estado==="ok") toast("Listo ✓","ok"); else if(t.estado==="cancelado") toast("Cancelado","err"); else toast("Terminó con problemas: revisá los pasos","err");
+  else if(t.estado==="ok") toast("Listo ✓","ok"); else if(t.estado==="cancelado") toast("Se descartó"+(t.descartado?": "+t.descartado.slice(0,120):""),"err"); else toast("Terminó con problemas: revisá los pasos","err");
   apCargarLibreta(); refrescarEstado();
   return t;
 }
@@ -2955,9 +3124,8 @@ async function apAlConectar(){
     if(x.status===404){ const h=getHist(), u=h.find(y=>y.out && y.out.hid===e.out.hid); if(u){ u.out.estado="cortado"; setHist(h); } }   // el agente se reinició: no hay qué seguir
     return;
   }
-  if(AUTO.corriendo) return;
   ponerModo("ap"); apRestaurar(e.out);
-  AUTO.corriendo=AP.corriendo=true; $("apGo").textContent="⏳ Trabajando…"; apRevalidar(); revalidar();
+  AP.corriendo=true; $("apGo").textContent="⏳ Trabajando…"; apRevalidar();
   try{ await apSeguir(); }finally{ apSoltar(); }
 }
 
@@ -2979,6 +3147,7 @@ function pintarCfgAgente(){
       <label class="chk"><input type="checkbox" id="agImp" ${c.imprimir?"checked":""}> Imprimir siempre el documento final</label>
       <label class="chk"><input type="checkbox" id="agTadConf" ${c.tad_confirmar===false?"":"checked"}> TAD: frenar antes de «Generar Notificación y enviar» para revisarla en la Ventana remota</label>
       <label class="chk"><input type="checkbox" id="agApConf" ${c.apertura_confirmar===false?"":"checked"}> Abrir expediente: frenar antes de firmar, de «Caratular» y de guardar los Datos de Control, para mirarlo en la Ventana remota</label>
+      <label class="lab">Trabajo que se traba, se descarta: minutos de espera (3 a 60)</label><input type="number" id="agDesc" min="3" max="60" value="${escapeHtml(String(c.descartar_min||10))}">
       <label class="lab">Planilla de agenda (link de Google Sheets)</label><input type="text" id="agXls" placeholder="https://docs.google.com/spreadsheets/…" value="${escapeHtml(c.agenda_excel||"")}">
       <label class="lab">Word de seguimiento (link de Drive)</label><input type="text" id="agDoc" placeholder="https://docs.google.com/document/…" value="${escapeHtml(c.agenda_word||"")}">
       <label class="lab">Firma del mail</label><textarea id="agFirma" rows="4">${escapeHtml(c.firma||"")}</textarea>
@@ -3009,7 +3178,7 @@ function pintarCfgAgente(){
     try{
       AUTO.cfg=await api("/api/config",{method:"POST",body:JSON.stringify({
         remitente:$("agRem").value.trim(), gedo_tipo_documento:$("agTipo").value.trim(), gedo_firmar:$("agFirmar").checked,
-        imprimir:$("agImp").checked, tad_confirmar:$("agTadConf").checked, apertura_confirmar:$("agApConf").checked, agenda_excel:$("agXls").value.trim().replace(/^"|"$/g,""), agenda_word:$("agDoc").value.trim().replace(/^"|"$/g,""),
+        imprimir:$("agImp").checked, tad_confirmar:$("agTadConf").checked, apertura_confirmar:$("agApConf").checked, descartar_min:Math.min(60,Math.max(3,parseInt($("agDesc").value,10)||10)), agenda_excel:$("agXls").value.trim().replace(/^"|"$/g,""), agenda_word:$("agDoc").value.trim().replace(/^"|"$/g,""),
         firma:$("agFirma").value.trim(),
         pase_reparticion:$("agRepar").value.trim().toUpperCase(), pase_sector:$("agSector").value.trim().toUpperCase(), pase_motivo:$("agMotivo").value.trim(),
         modo_prueba:$("agPrueba").checked, correo_prueba:$("agCorreo").value.trim() })});
@@ -3091,7 +3260,7 @@ function renderHist(){
     it.innerHTML='<div class="hi1">'+escapeHtml((o.apertura?"📂 ":"")+f+"  ·  "+(o.expediente||"(sin EX)"))+'</div>'+
                  '<div class="hi2">'+escapeHtml([o.sigla||o.sindicato,o.empresa].filter(Boolean).join(" - ")||"—")+'</div>';
     it.onclick=()=>{
-      if(o.apertura){ if(AUTO.corriendo){ toast("Esperá a que el agente termine lo que está haciendo","err"); return; } ponerModo("ap"); apRestaurar(o); return; }
+      if(o.apertura){ if(AP.corriendo){ toast("Esperá a que termine la apertura en curso","err"); return; } ponerModo("ap"); apRestaurar(o); return; }
       ponerModo("notif"); CONV=[]; SCROLL_NEXT=false; render(o); toast("Restaurada del historial (para corregir por chat hay que regenerarla)","ok"); };
     box.appendChild(it);
   });
@@ -3108,7 +3277,7 @@ $("btnCopyAll").onclick=()=>{
   const all=tas.map(t=>t.value).join("\n\n— — — — — — — — — —\n\n");
   copiarRich(all).then(ok=>toast(ok?"Todo copiado ✓":"No se pudo copiar", ok?"ok":"err"));
 };
-$("btnNuevo").onclick=()=>{ if(AUTO.corriendo){ toast("Esperá a que termine el envío en curso","err"); return; } ASIG=null; FILES=[]; CONV=[]; LAST_OUT=null; UI={ref:null,interno:null,notifs:[]}; Object.keys(FILE_TXT).forEach(k=>{ delete FILE_TXT[k]; delete FILE_NUM[k]; }); $("validBox").innerHTML=""; $("autoBox").style.display="none"; renderFiles(); $("chatLog").innerHTML=""; $("cardOut").style.display="none"; { const es=$("emptyState"); if(es) es.style.display=""; const sh=$("sideHint"); if(sh) sh.style.display=""; const sp=$("sidePanel"); if(sp) sp.style.display="none"; } $("errBox").style.display="none"; };
+$("btnNuevo").onclick=()=>{ if(AUTO.corriendo){ soltarCaso(); toast("El agente sigue con el anterior (lo ves arriba a la derecha)","ok"); } ASIG=null; FILES=[]; CONV=[]; LAST_OUT=null; UI={ref:null,interno:null,notifs:[]}; Object.keys(FILE_TXT).forEach(k=>{ delete FILE_TXT[k]; delete FILE_NUM[k]; }); $("validBox").innerHTML=""; $("autoBox").style.display="none"; renderFiles(); $("chatLog").innerHTML=""; $("cardOut").style.display="none"; { const es=$("emptyState"); if(es) es.style.display=""; const sh=$("sideHint"); if(sh) sh.style.display=""; const sp=$("sidePanel"); if(sp) sp.style.display="none"; } $("errBox").style.display="none"; };
 
 /* ---------- Config (clave) ---------- */
 $("btnSaveKey").onclick=()=>{

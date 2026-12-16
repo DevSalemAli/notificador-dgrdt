@@ -16,8 +16,12 @@ import re
 import time
 import urllib.parse
 
+import navegador
+
 OWA = "https://outlook.cloud.microsoft"
 T_LARGO = 60_000
+RX_ABIERTO = re.compile(r"outlook\.(office|office365|cloud\.microsoft)[^/]*/mail")
+RX_LOGIN = re.compile(r"login\.|microsoftonline", re.I)
 
 RX_CUERPO = re.compile(r"^(Cuerpo del mensaje|Message body)", re.I)
 RX_ENVIAR = re.compile(r"^(Enviar|Send)$", re.I)
@@ -39,6 +43,7 @@ INIT_PRINT = r"""(() => { try {
     return orig && orig();
   };
   Object.defineProperty(window, 'print', { value: fake, writable: true, configurable: true });
+  window.__notifCaptura = true;
 } catch(e) {} })();"""
 
 
@@ -66,96 +71,149 @@ def cuerpo_plano(texto):
     return re.sub(r"\*\*(.+?)\*\*", r"\1", str(texto or ""))
 
 
-def _esperar_sesion(page, t, timeout_s=900):
-    """Si Outlook pide iniciar sesión, espera a que el usuario lo haga en la ventana."""
-    import navegador
-    avisado = False
-    fin = time.time() + timeout_s
-    while time.time() < fin:
-        u = page.url
-        if re.search(r"outlook\.(office|office365|cloud\.microsoft)[^/]*/mail", u):
-            if avisado:
-                navegador.fin_espera(t)
-                t.anotar("Outlook: sesión iniciada, sigo.")
+def _esperar_sesion(page, t, url=None):
+    """Espera a que Outlook esté abierto con la sesión iniciada. Si pide entrar (o no contesta) avisa en la web; pasado
+    el límite, el trabajo se descarta."""
+    e = navegador.Espera(t, "Outlook")
+    pedida = time.time()
+    while True:
+        u, codigo = page.url or "", navegador.caido(page)
+        if RX_ABIERTO.search(u) and not codigo:
+            e.termino("Outlook: sesión iniciada, sigo." if e.login else "Outlook: volvió a andar, sigo.")
             return
-        if not avisado and ("login." in u or "microsoftonline" in u):
-            navegador.avisar_espera(t, "✋ Outlook pide iniciar sesión: hacelo en la ventana del notificador (espero).")
-            avisado = True
-        navegador.pausa(page, 1)   # no time.sleep: así page.url se actualiza
-    raise RuntimeError("Outlook no inició sesión a tiempo.")
+        if codigo:
+            e.avisar(f"⏳ Outlook no anda ({codigo}): es el servidor de Microsoft o la conexión. Pruebo de nuevo cada "
+                     "20 segundos y, si vuelve, sigo.")
+            if time.time() - pedida > 20:
+                navegador.ir(page, url or OWA + "/mail/")
+                pedida = time.time()
+        elif RX_LOGIN.search(u) and not e.login:
+            try:
+                page.bring_to_front()
+            except Exception:
+                pass
+            e.avisar("✋ Outlook pide iniciar sesión: hacelo en la Ventana remota (espero).", login=True)
+        e.vuelta(page, 1)
 
 
+# ----------------------------------------------------------------- los enviados del buzón compartido
+# En «Elementos enviados» de relaciones.laborales@ quedan TODAS las notificaciones: las de la app y las hechas a mano.
 RX_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+_FILAS = r"""() => [...document.querySelectorAll('[role=option]')].slice(0, 25).map((o, i) => {
+  const f = [...o.querySelectorAll('[title]')].find(x => /\d{1,2}\/\d{1,2}\/\d{4}\s+\d{1,2}:\d{2}/.test(x.title || ''));
+  return {i, etiqueta: (o.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(),
+          cuando: f ? f.title.trim() : '', corta: f ? (f.innerText || '').replace(/\s+/g, ' ').trim() : ''};
+})"""
+_MARCAR_ENVIADOS = r"""(buzon) => {
+  const items = [...document.querySelectorAll('[role=treeitem]')];
+  items.forEach(e => e.removeAttribute('data-notif-enviados'));
+  const i = items.findIndex(e => (e.innerText || '').toLowerCase().includes(buzon));
+  if (i < 0) return -2;
+  for (let j = i + 1; j < items.length; j++) {
+    const tx = (items[j].innerText || '').trim();
+    if (/@/.test(tx)) break;                                  // empieza otro buzón
+    if (/Elementos enviados|Sent Items/i.test(tx)) { items[j].setAttribute('data-notif-enviados', '1'); return j; }
+  }
+  return -1;
+}"""
+
+
+def _plano(x):
+    return re.sub(r"[^a-z0-9]", "", str(x or "").lower())
+
+
+def _numero_ex(texto):
+    m = re.search(r"EX-\d{4}-0*(\d{5,9})", texto or "", re.I)
+    if not m:
+        raise RuntimeError(f"No entiendo el número de expediente «{texto}».")
+    return m.group(1).zfill(8)
+
+
+def _buzon(cfg):
+    return ((cfg.get("remitente") or "relaciones.laborales@").split("@")[0]).strip().lower()
+
+
+def _filas(page, numero):
+    """Los mails de la lista que nombran ese número. Solo lee la lista: no abre ni marca ninguno."""
+    res = []
+    for f in page.evaluate(_FILAS):
+        if numero not in f["etiqueta"].replace("-", ""):
+            continue
+        e = re.sub(r"^((Tiene datos adjuntos|No leído|Marcado|Importancia alta|Respondido|Reenviado)\s*)+", "", f["etiqueta"], flags=re.I)
+        i = e.upper().find("EX-")
+        para, resto = (e[:i], e[i:]) if i > 0 else ("", e)
+        corte = resto.find(" " + f["corta"] + " ") if f["corta"] else -1      # «asunto 09:16 primeras palabras del mail»
+        res.append({"i": f["i"], "etiqueta": f["etiqueta"], "cuando": f["cuando"],
+                    "para": [x.strip() for x in para.split(";") if x.strip()],
+                    "emails": [x for x in dict.fromkeys(x.lower() for x in RX_EMAIL.findall(para)) if not x.endswith("buenosaires.gob.ar")],
+                    "asunto": (resto[:corte] if corte > 0 else resto[:170]).strip()})
+    return res
+
+
+def _enviados(page, numero, cfg, t):
+    """Busca un número en «Elementos enviados» del buzón compartido y deja la lista a la vista. Devuelve sus filas."""
+    for recargar in (False, True):
+        try:
+            return _buscar_enviados(page, numero, cfg, t, recargar)
+        except Exception as e:
+            if recargar:
+                raise
+            t.anotar(f"Outlook: recargo y vuelvo a buscar ({str(e).splitlines()[0][:120]})")
+
+
+def _buscar_enviados(page, numero, cfg, t, recargar):
+    buzon = _buzon(cfg)
+    nodo = page.locator("[role=treeitem]").filter(has_text=re.compile(re.escape(buzon), re.I)).first
+    if recargar or not RX_ABIERTO.search(page.url or "") or not nodo.count():
+        navegador.ir(page, (_base(page) if "outlook" in (page.url or "") else OWA) + "/mail/")
+        _esperar_sesion(page, t)
+    nodo.wait_for(state="visible", timeout=40000)
+    if page.evaluate(_MARCAR_ENVIADOS, buzon) < 0:          # el buzón compartido está cerrado: se abre
+        nodo.click(timeout=10000)
+        navegador.pausa(page, 2)
+        if page.evaluate(_MARCAR_ENVIADOS, buzon) < 0:
+            raise RuntimeError(f"No encontré «Elementos enviados» de {buzon}@ en Outlook.")
+    page.locator("[data-notif-enviados='1']").first.click(timeout=10000)
+    navegador.pausa(page, 1.5)
+    caja = page.locator("#topSearchInput, input[aria-label*='Buscar'], input[placeholder*='Buscar']").first
+    caja.wait_for(state="visible", timeout=20000)
+    caja.click(timeout=10000)
+    caja.fill(numero)
+    caja.press("Enter")
+    fin = time.time() + 25              # aparecen las filas, o el aviso de que no hay nada
+    while time.time() < fin:
+        navegador.pausa(page, 1)
+        if _filas(page, numero):
+            navegador.pausa(page, 1.5)  # que termine de llegar la lista
+            return _filas(page, numero)
+        if page.get_by_text(re.compile(r"No (encontramos|se encontr|hay) (nada|resultados)", re.I)).count():
+            return []
+    if not recargar:
+        raise RuntimeError("la búsqueda no respondió")
+    return []
 
 
 def buscar_mails_previos(page, expediente, cfg, t, maximo=15):
-    """Busca el número del expediente en «Elementos enviados» del buzón compartido (relaciones.laborales@):
-    ahí quedan TODAS las notificaciones, las de la app y las hechas a mano. Devuelve los mails encontrados
-    con sus destinatarios. Solo lee la lista de resultados: no abre ni marca ningún mail."""
-    import navegador
-    m = re.search(r"EX-\d{4}-0*(\d{5,9})", expediente or "", re.I)
-    if not m:
-        raise RuntimeError(f"No entiendo el número de expediente «{expediente}».")
-    numero = m.group(1).zfill(8)
-    buzon = ((cfg.get("remitente") or "relaciones.laborales@").split("@")[0]).strip().lower()
-    base = _base(page) if "outlook" in (page.url or "") else OWA
-    page.goto(base + "/mail/", wait_until="domcontentloaded")
-    _esperar_sesion(page, t)
-    nodo = page.locator("[role=treeitem]").filter(has_text=re.compile(re.escape(buzon), re.I)).first
-    nodo.wait_for(state="visible", timeout=40000)
-    marcar = r"""(buzon) => {
-      const items = [...document.querySelectorAll('[role=treeitem]')];
-      items.forEach(e => e.removeAttribute('data-notif-enviados'));
-      const i = items.findIndex(e => (e.innerText || '').toLowerCase().includes(buzon));
-      if (i < 0) return -2;
-      for (let j = i + 1; j < items.length; j++) {
-        const tx = (items[j].innerText || '').trim();
-        if (/@/.test(tx)) break;                                  // empieza otro buzón
-        if (/Elementos enviados|Sent Items/i.test(tx)) { items[j].setAttribute('data-notif-enviados', '1'); return j; }
-      }
-      return -1;
-    }"""
-    if page.evaluate(marcar, buzon) < 0:          # el buzón compartido está cerrado: se abre
-        nodo.click()
-        navegador.pausa(page, 2)
-        if page.evaluate(marcar, buzon) < 0:
-            raise RuntimeError(f"No encontré «Elementos enviados» de {buzon}@ en Outlook.")
-    page.locator("[data-notif-enviados='1']").first.click()
-    navegador.pausa(page, 2.5)
-    caja = page.locator("#topSearchInput, input[aria-label*='Buscar'], input[placeholder*='Buscar']").first
-    caja.wait_for(state="visible", timeout=20000)
-    caja.click()
-    caja.fill(numero)
-    caja.press("Enter")
-    # resultados: filas de la lista, o el aviso de que no hay nada
-    fin = time.time() + 25
-    etiquetas = []
-    while time.time() < fin:
-        navegador.pausa(page, 1.5)
-        items = page.locator("[role=option]")
-        etiquetas = [items.nth(i).get_attribute("aria-label") or "" for i in range(min(items.count(), maximo))]
-        etiquetas = [e for e in etiquetas if numero in e.replace("-", "")]
-        if etiquetas:
-            navegador.pausa(page, 1.5)          # que termine de llegar la lista
-            items = page.locator("[role=option]")
-            etiquetas = [items.nth(i).get_attribute("aria-label") or "" for i in range(min(items.count(), maximo))]
-            etiquetas = [e for e in etiquetas if numero in e.replace("-", "")]
-            break
-        if page.get_by_text(re.compile(r"No (encontramos|se encontr|hay) (nada|resultados)", re.I)).count():
-            break
-    mails = []
-    for e in etiquetas:
-        e = re.sub(r"\s+", " ", e).strip()
-        e = re.sub(r"^((Tiene datos adjuntos|No leído|Marcado|Importancia alta|Respondido|Reenviado)\s*)+", "", e, flags=re.I)
-        i = e.upper().find("EX-")
-        para = e[:i] if i > 0 else ""
-        resto = e[i:] if i > 0 else e
-        emails = [x.lower() for x in RX_EMAIL.findall(para)]
-        mails.append({"para": [x.strip() for x in para.split(";") if x.strip()],
-                      "emails": [x for x in dict.fromkeys(emails) if not x.endswith("buenosaires.gob.ar")],
-                      "asunto": resto[:170]})
-    t.anotar(f"Outlook: {len(mails)} mail/s enviado/s con {numero} en {buzon}@")
-    return mails
+    """Los mails ya enviados de ese expediente, con sus destinatarios (para saber el email de una parte)."""
+    numero = _numero_ex(expediente)
+    filas = _enviados(page, numero, cfg, t)[:maximo]
+    t.anotar(f"Outlook: {len(filas)} mail/s enviado/s con {numero} en {_buzon(cfg)}@")
+    return [{k: f[k] for k in ("para", "emails", "asunto", "cuando")} for f in filas]
+
+
+def ya_enviado(page, notif, expediente, documento, cfg, t, menos=()):
+    """¿Esta misma notificación ya salió, de la app o a mano? Mira los enviados de ese expediente: el mismo asunto (o el
+    mismo documento notificado) y algún destinatario en común. `menos`: los que ya se tuvieron en cuenta («cuando»).
+    Devuelve {"asunto", "para", "cuando"} o None."""
+    mios = {d.strip().lower() for d in (notif.get("destinatarios") or [])}
+    doc = re.sub(r"\D", "", (re.search(r"-\d{4}-0*(\d{5,9})-", documento or "") or ["", ""])[1])
+    asunto = _plano(notif.get("asunto"))
+    for f in _enviados(page, _numero_ex(expediente), cfg, t):
+        mismo = _plano(f["asunto"]) == asunto or (bool(doc) and doc in f["asunto"].replace("-", ""))
+        # (Outlook muestra algunos destinatarios por el nombre: si no hay ninguna dirección a la vista, alcanza con el asunto)
+        if mismo and f["cuando"] not in menos and (not f["emails"] or mios & set(f["emails"])):
+            return {"asunto": f["asunto"], "para": f["para"], "cuando": f["cuando"]}
+    return None
 
 
 def _base(page):
@@ -184,11 +242,11 @@ def enviar(page_outlook, notif, adjuntos, cfg, prueba, t):
            "&subject=" + urllib.parse.quote(asunto))
     page = ctx.new_page()
     try:
-        page.goto(url, wait_until="domcontentloaded")
-        _esperar_sesion(page, t)
+        navegador.ir(page, url)
+        _esperar_sesion(page, t, url)
         cuerpo = page.get_by_role("textbox", name=RX_CUERPO).first
         cuerpo.wait_for(state="visible", timeout=T_LARGO)
-        time.sleep(2.5)  # que Outlook termine de cargar la firma automática
+        navegador.pausa(page, 2.5)  # que Outlook termine de cargar la firma automática
 
         remitente = (cfg.get("remitente") or "").strip()
         if remitente:
@@ -207,6 +265,7 @@ def enviar(page_outlook, notif, adjuntos, cfg, prueba, t):
 
         _verificar_antes_de_enviar(page, dest, asunto, remitente, adjuntos, texto, t)
 
+        navegador.ultimo_control(t)                 # si lo descartaron (o ya quedó viejo), no sale
         hora_envio = dt.datetime.now()
         page.get_by_role("button", name=RX_ENVIAR).first.click()
         _esperar_envio(page, t)
@@ -230,18 +289,18 @@ def _elegir_remitente(page, remitente, t):
     if remitente.lower() in (de.get_attribute("aria-label") or "").lower():
         return
     de.click()
-    time.sleep(0.8)
+    navegador.pausa(page, 0.8)
     op = page.get_by_role("menuitemradio", name=re.compile(re.escape(remitente), re.I)).first
     if op.count():
         op.click()
     else:
         otra = page.get_by_role("menuitem", name=re.compile(r"(Otra dirección|Other email)", re.I)).first
         otra.click()
-        time.sleep(0.8)
+        navegador.pausa(page, 0.8)
         campo = page.locator("input[aria-label^='De'], input[aria-label^='From']").first
         campo.fill(remitente)
         campo.press("Enter")
-    time.sleep(1.2)
+    navegador.pausa(page, 1.2)
     if remitente.lower() not in (de.get_attribute("aria-label") or "").lower():
         raise RuntimeError("No pude poner «De: " + remitente + "».")
     t.anotar("De: " + remitente)
@@ -253,7 +312,7 @@ def _pegar_cuerpo(page, cuerpo, texto, t, reemplazar_todo=True):
     h = cuerpo_html(texto)
     plano = cuerpo_plano(texto)
     cuerpo.click()
-    time.sleep(0.3)
+    navegador.pausa(page, 0.3)
     page.evaluate(
         """([el, html, plano, todo]) => {
             el.focus();
@@ -265,7 +324,7 @@ def _pegar_cuerpo(page, cuerpo, texto, t, reemplazar_todo=True):
         }""",
         [cuerpo.element_handle(), h, plano, reemplazar_todo],
     )
-    time.sleep(1.5)
+    navegador.pausa(page, 1.5)
     actual = cuerpo.inner_text()
     primera = next((l for l in plano.split("\n") if l.strip()), "")[:50]
     ultima = next((l for l in reversed(plano.split("\n")) if l.strip()), "")[:40]
@@ -284,7 +343,7 @@ def _adjuntar(page, rutas, t):
     boton = page.get_by_role("button", name="Adjuntar archivo", exact=True).first
     if boton.count() and boton.is_visible():
         boton.click()
-        time.sleep(0.8)
+        navegador.pausa(page, 0.8)
         examinar = page.get_by_role("menuitem", name=re.compile(r"Examinar este equipo|Browse this computer", re.I)).first
         if examinar.count():
             with page.expect_file_chooser(timeout=15000) as fc:
@@ -308,10 +367,10 @@ def _adjuntar(page, rutas, t):
                     listos += 1
         if listos == len(nombres):
             break
-        time.sleep(1)
+        navegador.pausa(page, 1)
     else:
         raise RuntimeError("Los adjuntos no terminaron de subir a Outlook.")
-    time.sleep(1)
+    navegador.pausa(page, 1)
     t.anotar("Adjuntos: " + ", ".join(nombres))
 
 
@@ -351,8 +410,8 @@ def _esperar_envio(page, t):
             raise
         except Exception:
             return
-        time.sleep(1)
-    raise RuntimeError("Outlook no confirmó el envío (revisá la pestaña de redacción).")
+        navegador.pausa(page, 1)
+    raise RuntimeError("Outlook no confirmó el envío (revisá en la Ventana remota si salió).")
 
 
 # ----------------------------------------------------------------- PDF del enviado
@@ -363,16 +422,13 @@ _FOOTER = ('<div style="font-size:8px;font-family:Arial,Helvetica,sans-serif;wid
            '<span><span class="pageNumber"></span>/<span class="totalPages"></span></span></div>')
 
 
-def pdf_del_enviado(page, notif, info_envio, carpeta, prueba, t):
-    """Busca el mail en Elementos enviados, lo imprime con Outlook y lo guarda como PDF."""
-    _esperar_sesion(page, t)
+def _recien_enviado(page, asunto, t):
+    """El mail que el agente acaba de mandar: aparece arriba de todo en los enviados."""
     base = _base(page)
-    asunto = info_envio.get("asunto") or notif.get("asunto") or ""
     clave = re.sub(r"\s+", " ", asunto).strip()[:70]
-    item = None
-    fin = time.time() + 150
-    while time.time() < fin and item is None:
-        page.goto(f"{base}/mail/sentitems", wait_until="domcontentloaded")
+    fin = time.time() + 90
+    while time.time() < fin:
+        navegador.ir(page, f"{base}/mail/sentitems")
         _esperar_sesion(page, t)
         try:
             page.get_by_role("option").first.wait_for(timeout=30000)
@@ -381,13 +437,44 @@ def pdf_del_enviado(page, notif, info_envio, carpeta, prueba, t):
         for _ in range(10):
             cand = page.get_by_role("option").filter(has_text=clave)
             if cand.count():
-                item = cand.first
-                break
-            time.sleep(2)
+                return cand.first
+            navegador.pausa(page, 2)
+    return None
+
+
+def _enviado_antes(page, asunto, cuando, cfg, t):
+    """Un mail que ya estaba enviado (por ejemplo, a mano): se busca por el número de su expediente."""
+    for f in _enviados(page, _numero_ex(asunto), cfg, t):
+        if _plano(f["asunto"]) == _plano(asunto) and cuando in ("", f["cuando"]):
+            item = page.get_by_role("option").nth(f["i"])
+            if re.sub(r"\s+", " ", item.get_attribute("aria-label") or "").strip() == f["etiqueta"]:
+                return item
+    return None
+
+
+def _con_captura(page, t):
+    """La captura de la impresión se instala al cargar la página. Si esta se cargó sin ella, Ctrl+P abriría el cuadro de
+    imprimir del navegador y Outlook quedaría trabado: se recarga."""
+    if not page.evaluate("() => !!window.__notifCaptura"):
+        navegador.ir(page, _base(page) + "/mail/")
+        _esperar_sesion(page, t)
+        if not page.evaluate("() => !!window.__notifCaptura"):
+            raise RuntimeError("No pude preparar Outlook para guardar el mail en PDF.")
+
+
+def pdf_del_enviado(page, notif, info_envio, carpeta, prueba, t):
+    """Busca el mail en Elementos enviados, lo imprime con Outlook y lo guarda como PDF."""
+    import config
+    _esperar_sesion(page, t)
+    _con_captura(page, t)
+    asunto, cuando = info_envio.get("asunto") or notif.get("asunto") or "", info_envio.get("cuando") or ""
+    item = None if cuando else _recien_enviado(page, asunto, t)
+    if item is None and re.search(r"EX-\d{4}-\d{5,9}", asunto):
+        item = _enviado_antes(page, asunto, cuando, config.cargar(), t)
     if item is None:
         raise RuntimeError("No encontré el mail en Elementos enviados.")
     item.click()
-    time.sleep(2.5)
+    navegador.pausa(page, 2.5)
     titulo_pag = page.title() or ""
     m = re.search(r":\s*(.+?)\s*-\s*Outlook", titulo_pag)
     titulo = f"Elementos enviados: {m.group(1)} - Outlook" if m else "Elementos enviados - Outlook"
@@ -401,7 +488,7 @@ def pdf_del_enviado(page, notif, info_envio, carpeta, prueba, t):
         while time.time() < fin:
             if page.evaluate("() => window.__printRequested || 0"):
                 break
-            time.sleep(0.5)
+            navegador.pausa(page, 0.5)
         html_print = page.evaluate("() => window.__printHTML")
     finally:
         page.evaluate("() => { window.__notifInterceptPrint = false; }")

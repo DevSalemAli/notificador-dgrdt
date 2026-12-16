@@ -11,8 +11,9 @@ Pasos (los mismos que a mano):
 import re
 import time
 
-URL_EE = "https://eue-pr.apps.buenosaires.gob.ar/expedientes-web/"
-URL_GEDO = "https://eut-pr.apps.buenosaires.gob.ar/gedo-web/"
+import navegador
+
+URL_EE = navegador.URL_EE
 RX_NUM = re.compile(r"^\s*([A-Z]{2,6})\s*-\s*(\d{4})\s*-\s*(\d{2,9})(?:\s*-\s*)+GCABA\s*-\s*([A-Z0-9]+)", re.I)
 
 
@@ -28,14 +29,13 @@ class NoSePuedeAbrir(Exception):
     no se va a poder vincular ni hacer el pase hasta que se lo pasen al usuario."""
 
 
-RX_LOGIN = re.compile(r"identidad-gcaba|cas-pr|cas\.buenosaires", re.I)
 SI = ("Sí", "Si", "SI", "SÍ", "Yes")          # SADE pregunta a veces en castellano y a veces en inglés
 RX_SI = r"^(Sí|Si|SI|SÍ|Yes)$"
 RX_ASIGNADA = re.compile(r"asignad|no se encuentra en su buz|adquir", re.I)
 
 
 def _es_login(u):
-    return bool(RX_LOGIN.search(u or ""))
+    return bool(navegador.RX_LOGIN_SADE.search(u or ""))
 
 
 def partes(num):
@@ -105,63 +105,21 @@ def _ee_listo(pg):
         return False
 
 
-def _esperar_sesion(page, t, timeout_s=1800):
-    """Espera a que ESTA pestaña (recién cargada con URL_EE) tenga la sesión de SADE y la devuelve.
-    Si SADE pide iniciar sesión, trae el login al frente (así se ve en la Ventana remota) y espera;
-    si la sesión se inicia en otra pestaña, recarga esta. No usa otras pestañas del expediente:
-    pueden ser viejas (con la sesión vencida la página sigue mostrando la barra de búsqueda)."""
-    import navegador
-    avisado = False
-    otros_login = set()
-    ultima_url, desde = None, time.time()
-    fin = time.time() + timeout_s
-    while time.time() < fin:
-        if page.is_closed():
-            vivas = [p for p in page.context.pages if not p.is_closed()]
-            page = page.context.new_page() if not vivas else vivas[0].context.new_page()
-            page.goto(URL_EE, wait_until="domcontentloaded")
-        if _ee_listo(page):
-            if avisado:
-                navegador.fin_espera(t)
-                t.anotar("SADE: sesión iniciada, sigo.")
-            return page
-        u = page.url or ""
-        if u != ultima_url:
-            ultima_url, desde = u, time.time()
-        ahora = set()
-        for otra in list(page.context.pages):
-            try:
-                if otra is not page and not otra.is_closed() and _es_login(otra.url):
-                    ahora.add(id(otra))
-            except Exception:
-                pass
-        if _es_login(u):
-            # (el paso automático de GEDO a SADE también muestra el login unos segundos: eso no es para el usuario)
-            if not avisado and time.time() - desde > 7:
-                try:
-                    page.bring_to_front()
-                except Exception:
-                    pass
-                navegador.avisar_espera(t, "✋ SADE pide iniciar sesión: hacelo en la Ventana remota (espero).")
-                avisado = True
-            if otros_login - ahora:            # se inició sesión en otra pestaña → recargo esta
-                page.goto(URL_EE, wait_until="domcontentloaded")
-                ultima_url, desde = page.url, time.time()
-        elif "oidc_callback" in u or (not ("eue-pr" in u and "expedientes-web" in u) and time.time() - desde > 12) or \
-                ("expedientes-web" in u and time.time() - desde > 40):
-            # «400 Bad Request» del login (el formulario quedó abierto mucho tiempo), otra página
-            # (en blanco…) o cargó sin la barra de búsqueda: se vuelve a pedir el expediente
-            page.goto(URL_EE, wait_until="domcontentloaded")
-            ultima_url, desde = page.url, time.time()
-        otros_login = ahora
-        navegador.pausa(page, 1.5)
-    raise RuntimeError("SADE no inició sesión a tiempo.")
+def _esperar_sesion(page, t):
+    return navegador.esperar_sade(page, t, "SADE", URL_EE, _ee_listo)
+
+
+def abrir(page, t):
+    """Expediente Electrónico con la sesión iniciada, en el buzón. Devuelve la pestaña (puede ser otra)."""
+    navegador.ir(page, URL_EE)
+    page = _esperar_sesion(page, t)
+    navegador.pausa(page, 1.5)
+    return page
 
 
 def _confirmar_si(page, t, rondas=3):
     """Contesta que sí a las preguntas de SADE (ej. «Se ha adquirido la tarea… indique la operación que
     desea realizar» Yes / No). Si quedan abiertas, tapan la pantalla y ningún clic llega."""
-    import navegador
     hubo = False
     for _ in range(rondas):
         vs = [v for v in _ventanas(page) if any(b in SI for b in v["botones"])]
@@ -182,7 +140,6 @@ def _tramitacion(page, ex):
 def _buscar(page, expediente, t):
     """Busca el EX con la barra de arriba de SADE y espera el resultado.
     Si SADE responde «El número SADE no existe», cierra el cartel y lanza NoExiste."""
-    import navegador
     tipo, anio, numero, rep = partes(expediente)
     ex_txt = f"EX-{anio}-{numero}"
     caja = page.locator("input[placeholder*='número SADE']").first
@@ -214,18 +171,15 @@ def _buscar_con_sesion(page, expediente, t):
     """Abre Expediente Electrónico (esperando el login si hace falta) y busca el EX. A veces la página
     carga y enseguida salta al login (la sesión venció en el medio): ahí se espera el login y se vuelve
     a buscar. Devuelve (pestaña, fila del resultado)."""
-    import navegador
     for intento in range(3):
-        page.goto(URL_EE, wait_until="domcontentloaded")
-        page = _esperar_sesion(page, t)
-        navegador.pausa(page, 1.5)
+        page = abrir(page, t)
         try:
             return page, _buscar(page, expediente, t)
         except NoExiste:
             raise
         except Exception:
             if intento < 2 and (_es_login(page.url) or not _ee_listo(page)):
-                t.anotar("SADE pidió iniciar sesión de nuevo en el medio: espero y vuelvo a buscar.")
+                t.anotar("SADE pidió iniciar sesión (o se cayó) en el medio: espero y vuelvo a buscar.")
                 continue
             raise
 
@@ -270,7 +224,6 @@ def _motivo_no_abre(ex_txt, info, avisos):
 def abrir_expediente(page, expediente, t, info=None):
     """Busca el EX y abre su ventana de Tramitación (Tramitar, o Adquirir → Sí → Tramitar).
     Lanza NoExiste (número mal escrito) o NoSePuedeAbrir (lo tiene otro usuario o grupo)."""
-    import navegador
     tipo, anio, numero, rep = partes(expediente)
     ex_txt = f"EX-{anio}-{numero}"
     page, _fila = _buscar_con_sesion(page, expediente, t)     # NoExiste si el número está mal
@@ -343,7 +296,6 @@ def verificar_tramitable(page, expediente, t):
     """Antes de notificar: el EX existe y SADE deja abrirlo en Tramitación (para vincular y hacer el pase
     al final). Lo abre, lee sus documentos y lo vuelve a cerrar sin tocar nada.
     Devuelve (pestaña, documentos del EX, ¿lo tomó del Buzón Grupal?). Lanza NoExiste o NoSePuedeAbrir."""
-    import navegador
     info = {}
     win = abrir_expediente(page, expediente, t, info)
     page = win.page
@@ -359,7 +311,7 @@ def verificar_tramitable(page, expediente, t):
                     navegador.pausa(page, 1.5)
     except Exception:
         pass
-    page.goto(URL_EE, wait_until="domcontentloaded")    # vuelve al buzón (la ventana no queda abierta)
+    navegador.ir(page, URL_EE)                          # vuelve al buzón (la ventana no queda abierta)
     return page, docs, bool(info.get("adquirido"))
 
 
@@ -509,6 +461,7 @@ def leer_pase(page, env):
 
 
 def confirmar_pase(page, env, t):
+    navegador.ultimo_control(t)
     if not _click_js(page, "Realizar Pase y Comunicar", r"^Realizar Pase$"):
         env.get_by_text("Realizar Pase", exact=True).first.click()
     time.sleep(3)
@@ -541,7 +494,6 @@ RX_CARATULA = re.compile(r"Formulario Conciliaciones Laborales", re.I)
 def visualizar(page, expediente, t):
     """Abre el EX en SOLO LECTURA (Acciones → «Visualizar»): no lo adquiere ni lo toca.
     Devuelve (pestaña, ventana con sus documentos)."""
-    import navegador
     _, anio, numero, _ = partes(expediente)
     ex_txt = f"EX-{anio}-{numero}"
     page, _fila = _buscar_con_sesion(page, expediente, t)
@@ -570,7 +522,6 @@ def bajar_caratula(page, expediente, carpeta, t):
     """Descarga la carátula con los datos de las partes («Formulario Conciliaciones Laborales Colectivas»)
     de un expediente, sin abrirlo en Tramitación. Devuelve (pestaña, ruta del PDF o "" si no la tiene)."""
     import os
-    import navegador
     page, win = visualizar(page, expediente, t)
     fila = win.locator("tr.z-listitem, tr.z-row").filter(has_text=RX_CARATULA)
     boton = "button[title^='Descargar el documento']"
@@ -597,5 +548,5 @@ def bajar_caratula(page, expediente, carpeta, t):
             break
         sig.click()
         navegador.pausa(page, 1.5)
-    page.goto(URL_EE, wait_until="domcontentloaded")     # vuelve al buzón (la ventana no queda abierta)
+    navegador.ir(page, URL_EE)                           # vuelve al buzón (la ventana no queda abierta)
     return page, ruta

@@ -9,8 +9,7 @@ Apertura de un expediente con la presentación de un sindicato (los mismos pasos
   4) Agendar: fila nueva en la planilla y renglón en el Word de seguimiento (agenda_google).
 
 OJO, dos botones que NO se pueden deshacer ni repetir:
-  - «Producirlo yo mismo» ya deja una tarea en el buzón de GEDO (aunque después se cancele, y GEDO no deja
-    borrarla): si algo falla, la próxima vez se REUTILIZA esa misma tarea en vez de crear otra.
+  - «Producirlo yo mismo» ya deja una tarea en el buzón de GEDO (ver gedo.iniciar).
   - «Caratular» ya crea el expediente, ANTES de completar los Datos de Control: nunca se aprieta dos veces.
 """
 import datetime as dt
@@ -27,10 +26,7 @@ import gedo
 import navegador
 from rutas import BASE
 
-TIPO_GEDO = "DOCPJ"                       # «Documentación personas jurídicas.» (numera como RE-…)
-RX_TIPO = r"persona[s]?\s+jur[ií]dica"
 TRAMITE = "MDEG0701A"                     # CONCILIACIONES LABORALES COLECTIVAS
-TAREAS_GEDO = os.path.join(BASE, "tareas_gedo.json")   # tareas DOCPJ que el agente dejó empezadas
 REGISTRO = os.path.join(BASE, "aperturas.json")         # qué se hizo ya con cada presentación (por su contenido)
 RX_EX = re.compile(r"\bEX\s*-\s*(\d{4})\s*-\s*(\d{5,9})(?:\s*-\s*)+GCABA\s*-\s*([A-Z0-9]+)", re.I)
 
@@ -198,83 +194,9 @@ def _expedientes_en(texto):
 
 
 # ------------------------------------------------------------------ 1) GEDO: la presentación (DOCPJ → RE)
-def _leer_tareas():
-    try:
-        with open(TAREAS_GEDO, encoding="utf-8") as f:
-            return [x for x in json.load(f) if isinstance(x, str)]
-    except Exception:
-        return []
-
-
-def _guardar_tareas(lista):
-    with open(TAREAS_GEDO, "w", encoding="utf-8") as f:
-        json.dump(lista[-20:], f, ensure_ascii=False)
-
-
-def _minutos_cerca(marca):
-    """GEDO muestra la tarea con fecha y minuto: se acepta el minuto anotado, el anterior y el siguiente."""
-    try:
-        m = dt.datetime.strptime(marca, "%d-%m-%Y %H:%M")
-    except ValueError:
-        return []
-    return [(m + dt.timedelta(minutes=k)).strftime("%d-%m-%Y %H:%M") for k in (0, 1, -1)]
-
-
-def _tarea_empezada(page, t):
-    """¿Quedó una tarea DOCPJ de un intento anterior del agente? La abre («Ejecutar») y devuelve su marca."""
-    for marca in _leer_tareas():
-        for minuto in _minutos_cerca(marca):
-            filas = page.locator("tr.z-listitem, tr.z-row").filter(has_text=minuto).filter(
-                has_text="Confeccionar Documento").filter(has_text=re.compile(RX_TIPO, re.I))
-            visibles = [filas.nth(i) for i in range(filas.count()) if filas.nth(i).is_visible()]
-            if len(visibles) != 1:
-                continue
-            visibles[0].locator("button").last.click()           # Acciones: «Ejecutar» → ▶
-            try:
-                prod = gedo._ventana(page, "Producir documento")
-                prod.wait_for(state="visible", timeout=20000)
-                t.anotar(f"GEDO: uso la tarea que había quedado empezada ({minuto}) en vez de crear otra.")
-                return marca
-            except Exception:
-                return None
-    return None
-
-
-def _elegir_docpj(page, win, t):
-    inp = win.locator("input.z-bandbox-input").first
-    for _ in range(2):
-        inp.click()
-        inp.fill("")
-        inp.type(TIPO_GEDO, delay=60)
-        inp.press("Tab")                                   # con Enter solo, GEDO a veces no lo toma
-        for _ in range(16):
-            navegador.pausa(page, 0.5)
-            if re.search(RX_TIPO, win.inner_text(), re.I):
-                return
-    raise RuntimeError(f"GEDO no reconoció el tipo de documento {TIPO_GEDO}.")
-
-
 def _campo_propio(prod, rotulo):
     """Campo de la pestaña «Datos Propios» por su rótulo (CUIT / Razón social)."""
     return prod.locator("tr").filter(has_text=re.compile(rf"^\s*{rotulo}", re.I)).locator("input:visible").first
-
-
-def _ya_firmada(page, t, referencia):
-    """En un reintento: ¿el intento anterior llegó a firmarla? Busca en el buzón de GEDO (Avisos) un RE que no
-    estaba antes de apretar «Firmar». Devuelve su número o "" (así nunca se firma dos veces lo mismo)."""
-    antes = getattr(t, "antes_firma", None)
-    if antes is None:
-        return ""
-    navegador.pausa(page, 3)
-    nuevos = sorted(n for n in gedo._numeros(page) - antes if n.startswith("RE-"))
-    if len(nuevos) > 1:                                     # más de uno: el que dice la misma referencia
-        con_ref = [n for n in nuevos if any(norm(referencia) in norm(f) for f in
-                   page.locator("tr").filter(has_text=n).all_inner_texts())]
-        nuevos = con_ref if len(con_ref) == 1 else []
-    if nuevos:
-        t.anotar(f"GEDO: la presentación ya había quedado firmada ({nuevos[0]}): no la firmo de nuevo.")
-        return nuevos[0]
-    return ""
 
 
 def presentacion(page, datos, pdf, carpeta, cfg, t, confirmar=None, al_firmar=None):
@@ -288,38 +210,14 @@ def presentacion(page, datos, pdf, carpeta, cfg, t, confirmar=None, al_firmar=No
         raise RuntimeError("Faltan datos para GEDO (referencia, CUIT o razón social).")
     if not os.path.exists(pdf):
         raise RuntimeError("No encuentro el PDF de la presentación.")
-    page.goto(gedo.URL_GEDO, wait_until="domcontentloaded")
-    gedo._esperar_sesion(page, t, timeout_s=1800)
-    navegador.pausa(page, 2)
-    firmada = _ya_firmada(page, t, referencia)
+    page = gedo.abrir(page, t)
+    navegador.pausa(page, 0.5)
+    firmada = gedo.ya_firmado(page, t, referencia, ("RE-",))
     if firmada:
         return firmada
 
     # a) la tarea: la que quedó empezada, o una nueva
-    marca = _tarea_empezada(page, t)
-    if not marca:
-        gedo._click_texto(page, "Inicio de Documento")
-        win = gedo._ventana(page, "Iniciar Producción de Documento")
-        win.wait_for(state="visible", timeout=20000)
-        navegador.pausa(page, 0.6)
-        _elegir_docpj(page, win, t)
-        marca = dt.datetime.now().strftime("%d-%m-%Y %H:%M")
-        _guardar_tareas(_leer_tareas() + [marca])          # desde acá la tarea ya existe en el buzón
-        gedo._click_texto(win, "Producirlo yo mismo")
-        fin = time.time() + 30
-        while time.time() < fin:
-            navegador.pausa(page, 0.7)
-            vs = gedo._ventanas(page)
-            if any(v["titulo"].startswith("Producir documento") for v in vs):
-                break
-            for v in vs:                                   # «…datos propios obligatorios… ¿Desea continuar?» → Sí
-                if any(b in expediente.SI for b in v["botones"]):
-                    t.anotar("GEDO pregunta: " + v["texto"][:130] + " → Sí")
-                    gedo._click_js(page, v["titulo"], expediente.RX_SI)
-                    navegador.pausa(page, 1)
-    prod = gedo._ventana(page, "Producir documento")
-    prod.wait_for(state="visible", timeout=30000)
-    navegador.pausa(page, 1)
+    prod, marca = gedo.iniciar(page, "DOCPJ", t)
 
     # b) referencia
     ref = prod.locator("input.z-textbox").first
@@ -356,18 +254,7 @@ def presentacion(page, datos, pdf, carpeta, cfg, t, confirmar=None, al_firmar=No
     # d) el PDF
     prod.locator("li.z-tab", has_text="Producción").first.click()
     navegador.pausa(page, 1)
-    with page.expect_file_chooser(timeout=20000) as fc:
-        gedo._click_texto(prod, "Seleccionar Archivo")
-    fc.value.set_files(pdf)
-    nombre = os.path.basename(pdf)
-    fin = time.time() + 90
-    while time.time() < fin and nombre[:30] not in prod.inner_text():
-        navegador.pausa(page, 0.5)
-    if nombre[:30] not in prod.inner_text():
-        raise RuntimeError("GEDO no tomó el PDF de la presentación. " + " ".join(gedo._cerrar_mensajes(page, t))[:200])
-    avisos = gedo._cerrar_mensajes(page, t)
-    if any(re.search(r"\berror\b|no se pudo|no es v[aá]lido|excede|supera", a, re.I) for a in avisos):
-        raise RuntimeError("GEDO rechazó el PDF: " + avisos[-1][:200])
+    gedo.importar_pdf(page, prod, pdf, t)
 
     # e) control antes de firmar: lo que quedó en pantalla es lo que se revisó en la web
     if norm(ref.input_value()) != norm(referencia):
@@ -378,13 +265,15 @@ def presentacion(page, datos, pdf, carpeta, cfg, t, confirmar=None, al_firmar=No
         confirmar("firmar", f"referencia «{referencia}», CUIT {cuit}, razón social {razon}")
 
     # f) firmar (si mientras preguntaba lo firmaste vos en la Ventana remota, solo se busca el número)
+    navegador.ultimo_control(t)
     if al_firmar:
         al_firmar()
     if any(v["titulo"].startswith("Producir documento") for v in gedo._ventanas(page)):
         if not gedo._click_js(page, "Producir documento", r"^Firmar Yo Mismo"):
             gedo._click_texto(prod, "Firmar Yo Mismo el Documento")
     numero = gedo._firmar(page, referencia, antes, t, prefijos=("RE-",))
-    _guardar_tareas([m for m in _leer_tareas() if m != marca])
+    gedo.tarea_terminada(marca)
+    t.antes_firma = None
     return numero
 
 
@@ -732,9 +621,8 @@ def buzon(page):
 
 
 def abrir_ee(page, t):
-    page.goto(expediente.URL_EE, wait_until="domcontentloaded")
-    page = expediente._esperar_sesion(page, t)
-    navegador.pausa(page, 2)
+    page = expediente.abrir(page, t)
+    navegador.pausa(page, 0.5)
     return page
 
 
@@ -787,6 +675,7 @@ def caratular(page, datos, t, antes, confirmar=None, preguntar=None, al_caratula
                     if al_numero:
                         al_numero(ex)
 
+    navegador.ultimo_control(t)
     if al_caratular:
         al_caratular()
     # «Caratular» → aparecen los Datos de Control (el expediente ya está creado)
