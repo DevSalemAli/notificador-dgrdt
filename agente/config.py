@@ -27,6 +27,9 @@ DEFAULTS = {
     # Abrir expediente: frenar antes de firmar, de «Caratular» y de guardar los Datos de Control para mirarlo en la
     # Ventana remota. Se apaga solo cuando sale bien la primera apertura completa.
     "apertura_confirmar": True,
+    # Denuncias de EMOVA: lo mismo, y además antes del pase a Guarda Temporal (no se puede deshacer). Se apaga solo cuando
+    # sale bien la primera completa.
+    "denuncia_confirmar": True,
     # Trabajo que se traba, trabajo que se descarta: minutos que puede estar parado (esperando que inicies sesión, que
     # vuelva un servidor o que contestes) antes de descartarse solo. Después no se envía, no se firma y no se agenda nada.
     "descartar_min": 10,

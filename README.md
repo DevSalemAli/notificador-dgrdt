@@ -40,6 +40,26 @@
 > Cuando después se notifica la audiencia, «Notificar» completa **la misma fila** de la planilla y agrega su renglón en el
 > Word sin repetir «APERTURA».
 >
+> **🚇 Denuncias de EMOVA** (en «Abrir expediente», botón «Denuncia de EMOVA»): soltás el PDF de la denuncia y la web lee
+> sola la referencia, la fecha de la nota y los sindicatos denunciados (si soltás varias, quedan en fila y se hacen de a
+> una con «➡️ Siguiente denuncia»). La hora del mail que la trajo la busca el agente en Outlook. Va con las partes al revés:
+> EMOVA es la solicitante y denunciante, y el sindicato (UTA, AGTSYP, ASSRA…) el denunciado; los datos de cada uno se eligen
+> con un toque y quedan **solo en el servidor** (`emova.json`), nunca en este repositorio.
+> 1. **GEDO**: `ANEX` con la referencia de la denuncia (`Denuncia Medida de fuerza en la Línea B 16/12/26`) → **IF**.
+> 2. **SADE**: carátula con los datos de EMOVA y la descripción `EMOVA MOVILIDAD S.A. - SINDICATO` → **EX**.
+> 3. Vincula el IF y hace el pase a **Guarda Temporal** (no se puede deshacer: la primera vez frena antes, y también se
+>    puede elegir «Lo hago yo»). Si algo falla, primero mira en SADE si el pase ya está hecho.
+> 4. **Agenda**: fila en la pestaña «DENUNCIAS 2026» de la planilla y renglón `APERTURA EX-… EMOVA MOVILIDAD S.A. - SINDICATO
+>    DENUNCIA … VINCULADO. REMITIDO A GT (Correo D/M, HH:MM Hs.)` en el Word (lo que quede pendiente, en rojo; cuando se
+>    termina, se completa el mismo renglón). Código: `agente/emova.py`.
+>
+> **📝 Audiencia física**: si subís el **acta en papel escaneada**, la IA la lee y el agente la sube a GEDO como `ACTFO`.
+> Si vinieron las dos partes, solo se vincula; si faltó una y hay nueva audiencia, se notifica **solo a la que faltó**; si
+> va a reserva o a guarda temporal, solo se vincula. La planilla y el Word se llenan según lo que dice el acta.
+>
+> **Trabajo que se traba, trabajo que se descarta**: si un trabajo queda parado (esperando un inicio de sesión, un servidor
+> caído o una respuesta) más de 10 minutos, se descarta solo y no se envía, no se firma ni se agenda nada después.
+>
 > Los datos de cada sindicato (CUIT, domicilio, correo, teléfono) salen de una **libreta** que se llena sola: si el
 > sindicato es nuevo, el agente los busca en la carátula de su último expediente. Las direcciones se controlan con el mapa
 > oficial de la Ciudad (USIG), que también da el código postal.
@@ -79,7 +99,7 @@
 > casilla, GEDO se saltea y la agenda se escribe en copias de prueba.
 >
 > Archivos: `agente/agente.py` (servidor local 127.0.0.1:8765) · `outlook.py` · `gedo.py` · `agenda_google.py` ·
-> `apertura.py` y `sindicatos.py` (abrir expedientes) · `trabajos.py` (cola de pasos) · `navegador.py` (Chrome propio, puerto 9333). La carpeta `agente/` no se publica en Vercel.
+> `apertura.py`, `sindicatos.py` y `emova.py` (abrir expedientes y denuncias) · `trabajos.py` (cola de pasos) · `navegador.py` (Chrome propio, puerto 9333). La carpeta `agente/` no se publica en Vercel.
 
 Herramienta simple para generar las notificaciones por email de la **Dirección General de Relaciones del Trabajo (DGRDT)** del Gobierno de la Ciudad de Buenos Aires (GCABA).
 
@@ -162,6 +182,8 @@ Para que otros lo abran desde una URL en vez de un archivo:
 ## ❓ Si algo no anda
 
 - **“La clave de Gemini no es válida”** → revisá que la pegaste completa en ⚙️ (empieza con `AIza...`).
-- **“Se alcanzó el límite gratuito”** → esperá unos minutos y reintentá.
+- **“Se alcanzó el límite gratuito”** → esperá unos minutos y reintentá. La web lee primero con el mejor modelo gratis
+  (Gemini 4 Hydrogen, que permite unas 20 lecturas por día) y, cuando se agota o está saturado, sigue sola con los de
+  respaldo (Gemini 3.8 Flash, 3.5 Flash…). Nunca usa modelos pagos.
 - **No genera / error de red** → fijate que tengas internet y que la red de la oficina no bloquee `googleapis.com`.
 - **Un PDF muy pesado** → si es muy grande, probá subir solo las páginas necesarias.

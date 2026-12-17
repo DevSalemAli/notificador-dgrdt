@@ -28,6 +28,11 @@ TIPOS = {
     "ANEX": r"\banexo\b",
     "DOCPJ": r"persona[s]?\s+jur[ií]dica",
 }
+# lo que dice «Iniciar Producción de Documento» cuando tomó ese tipo, si no nombra al tipo (mirado en GEDO el 16/12/2026)
+DESCRIPCION = {
+    "ANEX": r"adjunta\s+informaci[oó]n\s+propia",
+    "ACTFO": r"42\s*-\s*SECLYT\s*-\s*2012",
+}
 TAREAS = os.path.join(BASE, "tareas_gedo.json")      # documentos que el agente dejó empezados en el buzón
 
 
@@ -142,7 +147,7 @@ def _tarea_empezada(page, acronimo, t):
 # ------------------------------------------------------------------ producir un documento
 def _elegir_tipo(page, win, acronimo, t):
     """Escribe el acrónimo y controla que GEDO haya tomado ESE tipo de documento."""
-    rx = re.compile(TIPOS.get(acronimo) or re.escape(acronimo), re.I)
+    rx = re.compile("|".join(x for x in (TIPOS.get(acronimo) or re.escape(acronimo), DESCRIPCION.get(acronimo)) if x), re.I)
     inp = win.locator("input.z-bandbox-input").first
     for tecla in ("Enter", "Tab") if acronimo == "NOTIF" else ("Tab", "Tab"):     # (con Enter solo, a veces no lo toma)
         inp.click()
@@ -236,9 +241,10 @@ def ya_firmado(page, t, referencia, prefijos):
     return ""
 
 
-def producir(page, acronimo, referencia, pdf, carpeta, t, prefijos, firmar=True, al_firmar=None):
+def producir(page, acronimo, referencia, pdf, carpeta, t, prefijos, firmar=True, al_firmar=None, confirmar=None):
     """Importa un PDF en GEDO con ese tipo de documento, lo firma y lo descarga. `al_firmar()` se llama justo antes de
-    apretar «Firmar» (desde ahí el documento puede existir). Devuelve {"numero", "pdf", "referencia", "firmado"}."""
+    apretar «Firmar» (desde ahí el documento puede existir) y `confirmar(paso, resumen)`, si está, frena antes de eso.
+    Devuelve {"numero", "pdf", "referencia", "firmado"}."""
     referencia = re.sub(r"\s+", " ", referencia or "").strip()[:250]
     if not referencia:
         raise RuntimeError("Falta la referencia para GEDO.")
@@ -261,13 +267,16 @@ def producir(page, acronimo, referencia, pdf, carpeta, t, prefijos, firmar=True,
             t.anotar("GEDO: documento guardado SIN firmar (modo prueba / firma desactivada).")
             return {"numero": "", "pdf": "", "referencia": referencia, "firmado": False}
         # antes de firmar se anotan los números que ya están en pantalla, para no confundirlos con el nuevo
-        antes = _numeros(page)
+        antes = t.antes_firma = _numeros(page)
+        if confirmar:
+            confirmar("firmar", f"{acronimo}, referencia «{referencia}»")
         navegador.ultimo_control(t)
-        t.antes_firma = antes
         if al_firmar:
             al_firmar()
-        if not _click_js(page, "Producir documento", r"^Firmar Yo Mismo"):
-            _click_texto(prod, "Firmar Yo Mismo el Documento")
+        # (si mientras preguntaba lo firmaste vos en la Ventana remota, la ventana ya no está: solo se busca el número)
+        if not confirmar or any(v["titulo"].startswith("Producir documento") for v in _ventanas(page)):
+            if not _click_js(page, "Producir documento", r"^Firmar Yo Mismo"):
+                _click_texto(prod, "Firmar Yo Mismo el Documento")
         numero = _firmar(page, referencia, antes, t, prefijos)
         tarea_terminada(marca)
     t.antes_firma = None                                    # (el próximo documento de este trabajo es otro)

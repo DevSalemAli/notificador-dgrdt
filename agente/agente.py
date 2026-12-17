@@ -33,7 +33,7 @@ import trabajos    # noqa: E402
 from rutas import BASE, CASOS  # noqa: E402
 
 PUERTO = 8765
-VERSION = "2.2"
+VERSION = "2.3"
 
 
 def _token_persistente():
@@ -421,6 +421,9 @@ class Handler(BaseHTTPRequestHandler):
         if ruta == "/api/sindicatos":
             import sindicatos
             return self._json({"sindicatos": sindicatos.listar()})
+        if ruta == "/api/emova":
+            import emova
+            return self._json(emova.datos())
         if ruta == "/api/trabajos":
             return self._json(trabajos.listar())
         if ruta.startswith("/api/trabajos/"):
@@ -527,7 +530,7 @@ class Handler(BaseHTTPRequestHandler):
                 import apertura
                 mal = apertura.revisar(body.get("datos") or {}, body.get("pasos") or {})
                 if not (body.get("archivos") or []) and (body.get("pasos") or {}).get("gedo", True):
-                    mal.append("falta el PDF de la presentación")
+                    mal.append("falta el PDF de la " + ("denuncia" if (body.get("datos") or {}).get("denuncia") else "presentación"))
                 if mal:
                     return self._json({"error": "Revisá los datos: " + "; ".join(mal)}, 400)
                 return self._crear({k: body.get(k) for k in ("tipo", "caso", "datos", "archivos", "pasos", "re", "expediente", "texto", "prueba")})
@@ -535,6 +538,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not (body.get("sigla") or "").strip():
                     return self._json({"error": "falta la sigla del sindicato"}, 400)
                 return self._crear({"tipo": "datos_sindicato", "sigla": str(body["sigla"])[:60], "caso": {"sigla": str(body["sigla"])[:60]}})
+            if body.get("tipo") == "hora_mail":
+                # denuncias de EMOVA: cuándo llegó el mail que trajo ese PDF
+                if not str(body.get("archivo") or "").strip():
+                    return self._json({"error": "falta el nombre del PDF"}, 400)
+                return self._crear({"tipo": "hora_mail", "archivo": str(body["archivo"])[:200]})
             if body.get("tipo") == "buscar_mails":
                 # antes de notificar: los destinatarios de los mails ya enviados de este expediente
                 if not ((body.get("caso") or {}).get("expediente") or "").strip():

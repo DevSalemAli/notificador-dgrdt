@@ -11,6 +11,8 @@ Apertura de un expediente con la presentación de un sindicato (los mismos pasos
 OJO, dos botones que NO se pueden deshacer ni repetir:
   - «Producirlo yo mismo» ya deja una tarea en el buzón de GEDO (ver gedo.iniciar).
   - «Caratular» ya crea el expediente, ANTES de completar los Datos de Control: nunca se aprieta dos veces.
+
+Las denuncias de EMOVA (datos["denuncia"]) siguen los mismos pasos con las partes al revés: ver emova.py.
 """
 import datetime as dt
 import hashlib
@@ -21,6 +23,7 @@ import shutil
 import time
 import unicodedata
 
+import emova
 import expediente
 import gedo
 import navegador
@@ -76,8 +79,13 @@ def texto_renglon(a_mano, ex, re_num, sigla, empresa, motivo):
     s = re.sub(r"\s+", " ", str(a_mano or "")).strip()
     if not s:
         return texto_apertura(ex, re_num, sigla, empresa, motivo)
-    if re_num:
-        s = s.replace("RE-…", re_num)
+    return con_numeros(s, ex, re_num, "RE-…")
+
+
+def con_numeros(s, ex, num, hueco):
+    """Pone en el renglón los números que dio SADE: el del documento (donde dice «RE-…» o «IF-…») y el del expediente."""
+    if num:
+        s = s.replace(hueco, num)
     if ex:
         s = s.replace("EX-…", ex_largo(ex), 1)
         # el número que vale es el que dio SADE (en el texto pudo quedar el de otro intento, o sin «GCABA»)
@@ -87,8 +95,22 @@ def texto_renglon(a_mano, ex, re_num, sigla, empresa, motivo):
     return s
 
 
+def motivo(d):
+    """El motivo, como va en la carátula y en los Datos de Control (en las denuncias, tal como lo dice la nota)."""
+    m = re.sub(r"\s+", " ", str(d.get("motivo") or "")).strip()
+    return m if d.get("denuncia") and m else (m or "AUDIENCIA").upper()
+
+
+def descripcion(d):
+    """La descripción de la carátula: SINDICATO - EMPRESA (en las denuncias de EMOVA, la empresa va primero)."""
+    partes = (d.get("sigla") or "", d.get("empresa_nombre") or "")
+    return " - ".join(reversed(partes) if d.get("denuncia") else partes)
+
+
 def revisar(d, pasos):
     """Control de los datos antes de empezar. Devuelve la lista de lo que falta o está mal."""
+    if d.get("denuncia"):
+        return emova.revisar(d, pasos)
     mal = []
     falta = lambda clave: not str(d.get(clave) or "").strip()
     if pasos.get("gedo", True) or pasos.get("caratular", True):
@@ -202,7 +224,11 @@ def _campo_propio(prod, rotulo):
 def presentacion(page, datos, pdf, carpeta, cfg, t, confirmar=None, al_firmar=None):
     """Sube la presentación a GEDO como DOCPJ y la firma. Devuelve el número 'RE-…'.
     `confirmar(paso, resumen)` frena antes de firmar (corta con una excepción si el usuario no quiere seguir);
-    `al_firmar()` se llama justo antes de apretar «Firmar» (desde ahí el RE puede existir)."""
+    `al_firmar()` se llama justo antes de apretar «Firmar» (desde ahí el RE puede existir).
+    Las denuncias de EMOVA van como ANEX, sin datos propios, y devuelven un 'IF-…'."""
+    if datos.get("denuncia"):
+        return gedo.producir(page, "ANEX", datos.get("referencia"), pdf, carpeta, t, ("IF-",), al_firmar=al_firmar,
+                             confirmar=confirmar)["numero"]
     referencia = (datos.get("referencia") or "").strip()[:250]
     cuit = solo_numeros(datos.get("empresa_cuit"))
     razon = (datos.get("empresa_nombre") or "").strip()
@@ -317,9 +343,8 @@ def completar_caratula(page, datos, t):
     w = page.locator(".z-window-modal, .z-window-highlighted").filter(has_text="Motivo externo").last
     w.wait_for(state="visible", timeout=20000)
     navegador.pausa(page, 1)
-    motivo = (datos.get("motivo") or "AUDIENCIA").strip().upper()
-    descripcion = f"{datos['sigla']} - {datos['empresa_nombre']}"
-    _escribir(page, _campo(page, "Motivo externo"), motivo)
+    que, quienes = motivo(datos), descripcion(datos)
+    _escribir(page, _campo(page, "Motivo externo"), que)
 
     # código de trámite: se escribe y se elige de la lista que aparece
     cod = w.locator("input.z-bandbox-input").first
@@ -335,7 +360,7 @@ def completar_caratula(page, datos, t):
         raise RuntimeError(f"SADE no ofreció el trámite {TRAMITE}.")
     fila.first.locator("td").first.click()
     navegador.pausa(page, 1)
-    _escribir(page, _campo(page, "Descripción Adicional del Trámite"), descripcion)
+    _escribir(page, _campo(page, "Descripción Adicional del Trámite"), quienes)
 
     w.locator("label.z-radio-content", has_text=re.compile(r"^\s*Persona jur[ií]dica\s*$", re.I)).first.click()
     navegador.pausa(page, 1.2)                             # habilita «Razón Social»
@@ -362,8 +387,8 @@ def completar_caratula(page, datos, t):
 
     # control: lo que quedó en cada campo
     leer = lambda etiqueta, n=0: _campo(page, etiqueta, n).input_value().strip()
-    quedo = {"Motivo externo": (leer("Motivo externo"), motivo), "Trámite": (cod.input_value().strip(), TRAMITE),
-             "Descripción": (leer("Descripción Adicional del Trámite"), descripcion),
+    quedo = {"Motivo externo": (leer("Motivo externo"), que), "Trámite": (cod.input_value().strip(), TRAMITE),
+             "Descripción": (leer("Descripción Adicional del Trámite"), quienes),
              "CUIT": ("".join(leer("Cuit/Cuil", i) for i in range(3)), cuit),
              "Número de documento": (leer("Número de Documento"), cuit[2:10]),
              "Razón social": (leer("Razón Social"), datos["empresa_nombre"]),
@@ -374,7 +399,7 @@ def completar_caratula(page, datos, t):
         mal.append("no quedó elegido «OTROS» en el tipo de documento")
     if mal:
         raise RuntimeError("La carátula no quedó bien cargada (no la generé): " + "; ".join(mal)[:300])
-    t.anotar(f"SADE: carátula completa → {motivo} · {TRAMITE} · {descripcion} · CUIT {cuit} · {direccion}")
+    t.anotar(f"SADE: carátula completa → {que} · {TRAMITE} · {quienes} · CUIT {cuit} · {direccion}")
     return w
 
 
@@ -545,24 +570,27 @@ def completar_datos_control(page, datos, t, preguntar=None):
     _f(page, _DENUNCIADO["cuit"]).wait_for(state="visible", timeout=60000)
     navegador.pausa(page, 1)
     sind = {"cuit": solo_numeros(datos["sindicato_cuit"]), "nombre": datos["sindicato_nombre"],
-            "domicilio": datos["sindicato_domicilio"], "correo": datos["sindicato_correo"],
+            "domicilio": datos["sindicato_domicilio"], "correo": datos.get("sindicato_correo") or "",
             "telefono": solo_numeros(datos.get("sindicato_telefono")) or "0"}      # SADE solo acepta números
     emp = {"cuit": solo_numeros(datos["empresa_cuit"]), "nombre": datos["empresa_nombre"],
-           "domicilio": f"{datos['empresa_calle']} {datos['empresa_altura']}".strip()}
-    motivo = (datos.get("motivo") or "AUDIENCIA").strip().upper()
-    esperado = {_DESCRIPCION: motivo}
-    for campos, valores in ((_SOLICITANTE, sind), (_DENUNCIADO, emp), (_DENUNCIANTE, sind)):
+           "domicilio": f"{datos['empresa_calle']} {datos['empresa_altura']}".strip(),
+           "correo": datos.get("empresa_email") or "", "telefono": solo_numeros(datos.get("empresa_telefono")) or "0"}
+    # quién pide y a quién denuncia: el sindicato a la empresa o, en las denuncias de EMOVA, al revés
+    pide, denunciado = (emp, sind) if datos.get("denuncia") else (sind, emp)
+    que = motivo(datos)
+    esperado = {_DESCRIPCION: que}
+    for campos, valores in ((_SOLICITANTE, pide), (_DENUNCIADO, denunciado), (_DENUNCIANTE, pide)):
         for clave, nombre in campos.items():
             if clave == "domicilio":
                 continue
             _escribir(page, _f(page, nombre), valores[clave])
             esperado[nombre] = valores[clave]
-    _escribir(page, _f(page, _DESCRIPCION), motivo)
+    _escribir(page, _f(page, _DESCRIPCION), que)
 
     sin_auto = []
-    for quien, nombre, valores in (("del sindicato", _SOLICITANTE["domicilio"], sind),
-                                   ("de la empresa", _DENUNCIADO["domicilio"], emp),
-                                   ("del sindicato", _DENUNCIANTE["domicilio"], sind)):
+    for nombre, valores in ((_SOLICITANTE["domicilio"], pide), (_DENUNCIADO["domicilio"], denunciado),
+                            (_DENUNCIANTE["domicilio"], pide)):
+        quien = "del sindicato" if valores is sind else "de la empresa"
         while True:
             try:
                 valores["domicilio"] = domicilio(page, nombre, valores["domicilio"], t)
@@ -661,7 +689,7 @@ def caratular(page, datos, t, antes, confirmar=None, preguntar=None, al_caratula
     page.get_by_text("Caratular Externo", exact=True).first.click()
     completar_caratula(page, datos, t)
     if confirmar:
-        confirmar("caratular", f"{datos['sigla']} - {datos['empresa_nombre']}, CUIT {datos['empresa_cuit']}, "
+        confirmar("caratular", f"{descripcion(datos)}, CUIT {datos['empresa_cuit']}, "
                                f"{datos['empresa_calle']} {datos['empresa_altura']}")
 
     numeros, vistos = [], []
@@ -760,7 +788,7 @@ class NoCaratulo(Exception):
 
 def _es_de_esta(page, ex, datos, t):
     """¿Ese expediente es el de esta apertura? Lo dice su carátula, que se mira en solo lectura («Visualizar»): el CUIT
-    de la empresa y la descripción «SINDICATO - EMPRESA». Devuelve True, False o None (no se pudo saber)."""
+    de la empresa y la descripción (los nombres de las partes). Devuelve True, False o None (no se pudo saber)."""
     try:
         page, win = expediente.visualizar(page, ex, t)
         win.locator(".z-tab", has_text="Datos de la Carátula").first.click()
@@ -774,7 +802,7 @@ def _es_de_esta(page, ex, datos, t):
     if solo_numeros(datos["empresa_cuit"])[2:10] not in campos:
         t.anotar(f"SADE: {ex} es de otra empresa, no es el de esta apertura.")
         return False
-    return True if norm(f"{datos['sigla']} - {datos['empresa_nombre']}") in [norm(c) for c in campos] else None
+    return True if norm(descripcion(datos)) in [norm(c) for c in campos] else None
 
 
 def nuevos_en_buzon(page, t, antes, datos, intentos=4):

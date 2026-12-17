@@ -245,13 +245,13 @@ def esperar_sade(page, t, nombre, url, listo):
       - si el servidor del Gobierno está caído (503…), lo dice y prueba de nuevo cada 20 segundos;
       - si quedó en otra página (el «Bad Request» del login viejo, en blanco…), la vuelve a pedir.
     No usa otras pestañas: con la sesión vencida siguen mostrando la pantalla vieja."""
-    e = Espera(t, nombre)
+    e, mia = Espera(t, nombre), _id(page)
     otros_login, ultima_url, desde, pedida = set(), None, time.time(), time.time()
     while True:
         if page.is_closed():
             page = page.context.new_page()
             ir(page, url)
-            pedida = time.time()
+            pedida, mia = time.time(), _id(page)
         if listo(page):
             e.termino(f"{nombre}: sesión iniciada, sigo." if e.login else f"{nombre}: volvió a andar, sigo.")
             return page
@@ -259,13 +259,8 @@ def esperar_sade(page, t, nombre, url, listo):
         if u != ultima_url:
             ultima_url, desde = u, time.time()
         quieta = time.time() - desde                # hace cuánto que está en esta página
-        ahora = set()                               # logins abiertos en OTRAS pestañas
-        for otra in list(page.context.pages):
-            try:
-                if otra is not page and not otra.is_closed() and RX_LOGIN_SADE.search(otra.url or ""):
-                    ahora.add(id(otra))
-            except Exception:
-                pass
+        abiertas = _abiertas()                      # logins en OTRAS pestañas (también las que Playwright no ve)
+        ahora = {x["id"] for x in abiertas if x["id"] != mia and RX_LOGIN_SADE.search(x["url"])}
         codigo = caido(page)
         if codigo:
             e.avisar(f"⏳ {nombre} está caído ({codigo}): es el servidor del Gobierno, no tu sesión. Pruebo de nuevo "
@@ -275,7 +270,8 @@ def esperar_sade(page, t, nombre, url, listo):
             # (el paso automático entre SADE y GEDO también muestra el login unos segundos: eso no es para vos)
             if quieta > 7 and not (e.aviso and e.login):
                 try:
-                    page.bring_to_front()
+                    if not (abiertas and abiertas[0]["id"] in ahora):     # (si adelante ya hay un login, puede que estés ahí)
+                        page.bring_to_front()
                 except Exception:
                     pass
                 e.avisar(f"✋ {nombre} pide iniciar sesión: hacelo en la Ventana remota (espero).", login=True)
@@ -319,7 +315,7 @@ def abrir_chrome(urls=None):
             "--no-default-browser-check",
             "--disable-session-crashed-bubble",
             "--hide-crash-restore-bubble",
-            "--disable-features=ChromeWhatsNewUI,PrivacySandboxSettings4",
+            "--disable-features=ChromeWhatsNewUI,PrivacySandboxSettings4,Prerender2",      # (ver `invisibles`)
             "--start-maximized",
         ]
         if not WINDOWS:   # servidor: pantalla virtual, en castellano, sin llavero del sistema
@@ -404,6 +400,70 @@ URL_EE = "https://eue-pr.apps.buenosaires.gob.ar/expedientes-web/"
 _INICIO = {"outlook": URL_OUTLOOK, "gedo": URL_GEDO, "expediente": URL_EE}
 
 
+def _abiertas():
+    """Todas las pestañas según el propio navegador (la de adelante, primera): [{"id", "url", …}]."""
+    import json
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PUERTO_CDP}/json/list", timeout=2) as r:
+            return [x for x in json.loads(r.read().decode("utf-8")) if x.get("type") == "page"]
+    except Exception:
+        return []
+
+
+def _id(page):
+    """El identificador de esa pestaña en el navegador, o ""."""
+    try:
+        s = page.context.new_cdp_session(page)
+        try:
+            return s.send("Target.getTargetInfo")["targetInfo"]["targetId"]
+        finally:
+            s.detach()
+    except Exception:
+        return ""
+
+
+def invisibles(ctx, cual="gedo"):
+    """Pestañas de esa aplicación que están abiertas pero el agente no puede manejar: [{"id", "url"}].
+
+    Pasa al entrar desde un favorito mientras el agente está desconectado: Chrome carga la página por adelantado, la
+    pestaña cambia de identificador y Playwright la ve sin dirección. El 16/12 eso dejó dos pestañas de SADE abiertas
+    (SADE admite una) y al agente pidiendo iniciar sesión cuando ya habías entrado."""
+    if all(pg.url for pg in ctx.pages):
+        return []
+    vistas = [_id(pg) for pg in ctx.pages if pg.url]
+    if "" in vistas:                                       # una no contestó: no se sabe cuál es cuál
+        return []
+    return [x for x in _abiertas() if x["id"] not in vistas and any(d in x["url"] for d in _DOMINIOS[cual])]
+
+
+def _cerrar(objetivo):
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{PUERTO_CDP}/json/close/{objetivo['id']}", timeout=3).close()
+    except Exception:
+        pass
+
+
+def ordenar_sade(ctx):
+    """Con nadie mirando: que quede UNA sola pestaña de SADE y el agente la pueda manejar (para que no venza la sesión).
+    Si entraste en una que no ve, sigue en esa misma aplicación desde una propia y cierra la otra."""
+    ocultas, propias = invisibles(ctx), pestanias_sade(ctx)
+    if not ocultas and len(propias) < 2:
+        return
+    adentro = [x["url"] for x in ocultas if not RX_LOGIN_SADE.search(x["url"])]
+    queda = next((pg for pg in propias if not RX_LOGIN_SADE.search(pg.url)), propias[0] if propias else None)
+    if adentro or queda is None:
+        queda = queda or ctx.new_page()
+        ir(queda, URL_EE if any("expedientes-web" in u for u in adentro) else URL_GEDO)
+    for x in ocultas:
+        _cerrar(x)
+    for pg in propias:
+        if pg is not queda:
+            try:
+                pg.close()
+            except Exception:
+                pass
+
+
 def pestanias_sade(ctx):
     """Pestañas abiertas de SADE (GEDO, Expediente Electrónico o su inicio de sesión)."""
     res = []
@@ -420,15 +480,20 @@ def pestania(ctx, cual):
     """La pestaña de Outlook o la de SADE (una sola para GEDO y Expediente); si no existe la abre.
     OJO: la de SADE puede estar en la otra aplicación: cada paso empieza yendo a la suya (page.goto)."""
     propia = _INICIO[cual].split("/")[2]                   # si hubiera más de una, la que ya está en esa aplicación
+    # las que no puede manejar se cierran (menos un login o un mail a medio escribir: puede que estés ahí)
+    sobran = [x for x in invisibles(ctx, cual) if not RX_LOGIN_SADE.search(x["url"]) and "compose" not in x["url"]]
     for pg in sorted(ctx.pages, key=lambda p: 0 if propia in (p.url or "") else 1):
         try:
             if any(d in pg.url for d in _DOMINIOS[cual]):
                 pg.bring_to_front()
-                return pg
+                break
         except Exception:
             pass
-    pg = ctx.new_page()
-    pg.goto(_INICIO[cual], wait_until="domcontentloaded")
+    else:
+        pg = ctx.new_page()
+        pg.goto(_INICIO[cual], wait_until="domcontentloaded")
+    for x in sobran:
+        _cerrar(x)
     return pg
 
 

@@ -56,7 +56,7 @@
   #fileList,#apFiles{margin-top:12px;display:flex;flex-direction:column;gap:7px}
   .fileItem{display:flex;align-items:center;gap:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r-sm);padding:9px 12px}
   .fileItem .ic{font-size:17px}
-  .fileItem .fname{flex:1;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fileItem .fname{flex:1;min-width:0;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .fileItem .frm{background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;padding:2px 7px;border-radius:6px;transition:.12s}
   .fileItem .frm:hover{color:var(--err);background:var(--err-bg)}
 
@@ -222,6 +222,9 @@
   .valid .v.aviso{background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn)}
   .prueba{background:var(--tad-bg);border:1px solid var(--tad-bd);color:var(--tad);padding:7px 10px;border-radius:var(--r-sm);font-size:12.5px;margin-top:8px}
   .reBox{background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn);padding:9px 11px;border-radius:var(--r-sm);font-size:13px;margin:0 0 10px;line-height:1.45}
+  .iaBox{border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text-2);border-radius:var(--r-sm);padding:8px 11px;margin:0 0 12px;font-size:13px;line-height:1.5}
+  .iaBox.ok{border-color:var(--ok-bd);background:var(--ok-bg);color:var(--ok)} .iaBox.ojo{border-color:var(--warn-bd);background:var(--warn-bg);color:var(--warn)}
+  .iaBox.mal{border-color:var(--err-bd);background:var(--err-bg);color:var(--err)} .iaBox .spin.sm{display:inline-block;vertical-align:-2px;margin-right:4px} .iaBox .btn{margin-top:7px}
   .reBox.suave{background:var(--surface-2);border-color:var(--border);color:var(--text-2);font-size:12.5px}
   .reBox .btn{margin-top:7px}
   .reBox a{color:inherit}
@@ -245,12 +248,18 @@
   .apG .c2{grid-column:span 2} .apG .c3{grid-column:span 3} .apG .c4{grid-column:span 4} .apG .c5{grid-column:span 5}
   .apG .c8{grid-column:span 8} .apG .c9{grid-column:span 9} .apG .c12{grid-column:span 12}
   .apG label.lab{margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #fisBox{margin-bottom:14px} #fisBox .apInfo{margin-top:11px} .sinMail{border:1px dashed var(--border-strong);border-radius:var(--r);padding:15px;color:var(--text-2);font-size:14px;line-height:1.5}
   .apSec input.mal{border-color:var(--err)} .apSec input.ojo{border-color:var(--warn)}
   .apInfo{font-size:12.5px;line-height:1.5;margin-top:9px;color:var(--text-2)}
   .apInfo.ok{color:var(--ok)} .apInfo.ojo{color:var(--warn)}
-  .apInfo .op{display:inline-flex;margin:5px 6px 0 0;padding:4px 10px;border-radius:999px;border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text);font:inherit;font-size:12px;cursor:pointer}
-  .apInfo .op:hover{background:var(--surface-3)}
+  .apInfo .op,.denFila .op{display:inline-flex;margin:5px 6px 0 0;padding:4px 10px;border-radius:999px;border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text);font:inherit;font-size:12px;cursor:pointer}
+  .apInfo .op:not(.on):hover,.denFila .op:hover{background:var(--surface-3)} .denFila .op{margin:0 0 0 6px;padding:2px 9px}
   .conBoton{display:flex;gap:7px} .conBoton input{flex:1;min-width:0}
+  #apForm:not(.den) .solo-den, #apForm.den .no-den, .apSec.plegada .apG, .apSec:not(.plegada) .denFila{display:none}
+  #apForm.den .modos{margin-top:2px} @media (min-width:601px){ #apForm.den .apMot{grid-column:span 9} }
+  .denFila{font-size:13px;line-height:1.5;margin-top:8px;color:var(--text-2);overflow-wrap:anywhere}
+  .op.on{border-color:var(--azul2);background:var(--azul2);color:#072139;font-weight:600} .op:disabled{opacity:.6;cursor:default}
+  .fileItem.espera{opacity:.75} .fileItem.espera .fname{cursor:default;text-decoration:none}
   .apNums{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:13px;margin:2px 0 8px;align-items:baseline}
   .apNums b{font-weight:600;word-break:break-word}
   .out-box.listo{border-color:var(--ok-bd)} .out-box.listo .copybar{background:var(--ok-bg)} .out-box.listo .copybar .t{color:var(--ok)}
@@ -259,7 +268,7 @@
   @media (prefers-reduced-motion: reduce){ *{transition-duration:.01ms !important} .spin{animation-duration:1.6s} }
   @media (max-width:1100px){
     body{height:auto;overflow:visible}
-    main.grid{grid-template-columns:1fr;overflow:visible;max-width:760px}
+    main.grid{grid-template-columns:minmax(0,1fr);overflow:visible;max-width:760px}
     .col{overflow:visible}
   }
   @media (max-width:600px){ main.grid{padding:10px 10px 30px} .g2{grid-template-columns:1fr} .apG > div[class]{grid-column:span 12} .apG > div.c2{grid-column:span 3} }
@@ -296,10 +305,10 @@
     <div class="err" id="errBox" style="display:none"></div>
     </div>
     <div class="solo-ap">
-      <div class="panel-title">📄 Presentación del sindicato</div>
+      <div class="panel-title">📄 Presentación del sindicato o denuncia de EMOVA</div>
       <div id="apDrop">
         <strong>Arrastrá la presentación</strong>
-        <span>o hacé clic para elegir el PDF</span>
+        <span>o hacé clic para elegir el PDF (las denuncias de EMOVA se cargan solas)</span>
       </div>
       <input type="file" id="apFile" accept="application/pdf" multiple style="display:none" />
       <div id="apFiles"></div>
@@ -314,9 +323,7 @@
       <input type="password" id="cfgKey" placeholder="Pegá tu clave (AIza...)" autocomplete="off" />
       <label class="lab">Modelo</label>
       <select id="cfgModel">
-        <option value="auto">Automático — el mejor que esté respondiendo</option>
-        <option value="gemini-2.5-pro">gemini-2.5-pro</option>
-        <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+        <option value="auto">Automático — el mejor gratuito</option>
       </select>
       <div class="row"><button class="btn sm" id="btnSaveKey">Guardar clave</button></div>
       <p class="muted" style="margin-top:10px">¿No tenés? Gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → “Create API key”.</p>
@@ -342,6 +349,8 @@
         <span class="pill" id="pillEsc">—</span>
         <span class="muted" id="detRes"></span>
       </div>
+      <div class="iaBox" id="iaBox" aria-live="polite" style="display:none"></div>
+      <section class="apSec" id="fisBox" style="display:none"></section>
       <div id="notifList"></div>
     </div>
 
@@ -349,15 +358,21 @@
     <div class="empty solo-ap" id="apVacio">
       <div class="ei">📂</div>
       <div class="et">Acá van a aparecer los datos para abrir el expediente</div>
-      <div class="muted">Subí la presentación del sindicato y tocá <b>Leer la presentación</b>.</div>
+      <div class="muted">Subí la presentación del sindicato y tocá <b>Leer la presentación</b>. Si es una denuncia de EMOVA se lee sola, y podés soltar varias juntas.</div>
     </div>
     <div id="apForm" class="solo-ap" style="display:none">
       <div class="metaRow">
         <span class="pill">Apertura de expediente</span>
         <span class="muted" id="apPide"></span>
       </div>
-      <section class="apSec">
-        <h3>🏭 Empresa <span class="muted">la denunciada</span></h3>
+      <div class="modos" id="apTipo" role="group" aria-label="Quién presenta">
+        <button type="button" id="apTipoSind" class="on" aria-pressed="true">🤝 Presenta un sindicato</button>
+        <button type="button" id="apTipoDen" aria-pressed="false">🚇 Denuncia de EMOVA</button>
+      </div>
+      <div class="iaBox" id="apIaBox" aria-live="polite" style="display:none"></div>
+      <section class="apSec" id="apSecEmp">
+        <h3>🏭 Empresa <span class="muted" id="apEmpRol">la denunciada</span></h3>
+        <div class="denFila solo-den"><span id="denEmp"></span><button type="button" class="op denVer">✏️ Cambiar</button></div>
         <div class="apG">
           <div class="c8"><label class="lab" for="ap_empresa_nombre">Razón social</label><input type="text" id="ap_empresa_nombre" data-ap="empresa_nombre" autocomplete="off" spellcheck="false"></div>
           <div class="c4"><label class="lab" for="ap_empresa_cuit">CUIT</label><input type="text" id="ap_empresa_cuit" data-ap="empresa_cuit" inputmode="numeric" autocomplete="off"></div>
@@ -367,29 +382,35 @@
           <div class="c2"><label class="lab" for="ap_empresa_depto">Dpto.</label><input type="text" id="ap_empresa_depto" data-ap="empresa_depto" maxlength="3" autocomplete="off"></div>
           <div class="c2"><label class="lab" for="ap_empresa_cp">CP</label><input type="text" id="ap_empresa_cp" data-ap="empresa_cp" maxlength="10" autocomplete="off"></div>
           <div class="c12"><div class="apInfo" id="apDirEmp" aria-live="polite"></div></div>
-          <div class="c12"><label class="lab" for="ap_empresa_email">Mail (no va en SADE: te queda a mano para notificar)</label>
+          <div class="c12"><label class="lab" for="ap_empresa_email" id="apMailLab">Mail (no va en SADE: te queda a mano para notificar)</label>
             <div class="conBoton"><input type="text" id="ap_empresa_email" data-ap="empresa_email" autocomplete="off" spellcheck="false"><button class="btn sec sm" type="button" id="apCopiarMail">📋 Copiar</button></div></div>
         </div>
       </section>
-      <section class="apSec">
-        <h3>🤝 Sindicato <span class="muted">solicitante y denunciante</span></h3>
+      <section class="apSec" id="apSecSind">
+        <h3>🤝 <span id="apSindTit">Sindicato</span> <span class="muted" id="apSindRol">solicitante y denunciante</span></h3>
+        <div class="solo-den">
+          <div class="apInfo" id="denPartes" role="group" aria-label="Sindicatos denunciados"></div>
+          <div id="denUno"><label class="lab" for="ap_denunciado">En los Datos de Control va uno solo como denunciado</label><select id="ap_denunciado" data-ap="denunciado"></select></div>
+        </div>
+        <div class="denFila solo-den"><span id="denSin"></span><button type="button" class="op denVer">✏️ Cambiar</button></div>
         <div class="apG">
-          <div class="c3"><label class="lab" for="ap_sigla">Sigla</label><input type="text" id="ap_sigla" data-ap="sigla" list="apSiglas" autocomplete="off" spellcheck="false"><datalist id="apSiglas"></datalist></div>
+          <div class="c3 no-den"><label class="lab" for="ap_sigla">Sigla</label><input type="text" id="ap_sigla" data-ap="sigla" list="apSiglas" autocomplete="off" spellcheck="false"><datalist id="apSiglas"></datalist></div>
           <div class="c9"><label class="lab" for="ap_sindicato_nombre">Nombre</label><input type="text" id="ap_sindicato_nombre" data-ap="sindicato_nombre" autocomplete="off" spellcheck="false"></div>
           <div class="c3"><label class="lab" for="ap_sindicato_cuit">CUIT</label><input type="text" id="ap_sindicato_cuit" data-ap="sindicato_cuit" inputmode="numeric" autocomplete="off"></div>
           <div class="c5"><label class="lab" for="ap_sindicato_domicilio">Domicilio (calle y altura)</label><input type="text" id="ap_sindicato_domicilio" data-ap="sindicato_domicilio" autocomplete="off" spellcheck="false"></div>
-          <div class="c4"><label class="lab" for="ap_sindicato_telefono">Teléfono</label><input type="text" id="ap_sindicato_telefono" data-ap="sindicato_telefono" autocomplete="off"></div>
-          <div class="c12"><label class="lab" for="ap_sindicato_correo">Correo</label><input type="text" id="ap_sindicato_correo" data-ap="sindicato_correo" autocomplete="off" spellcheck="false"></div>
-          <div class="c12"><div class="apInfo" id="apLibreta" aria-live="polite"></div></div>
+          <div class="c4 no-den"><label class="lab" for="ap_sindicato_telefono">Teléfono</label><input type="text" id="ap_sindicato_telefono" data-ap="sindicato_telefono" autocomplete="off"></div>
+          <div class="c12 no-den"><label class="lab" for="ap_sindicato_correo">Correo</label><input type="text" id="ap_sindicato_correo" data-ap="sindicato_correo" autocomplete="off" spellcheck="false"></div>
+          <div class="c12 no-den"><div class="apInfo" id="apLibreta" aria-live="polite"></div></div>
         </div>
       </section>
-      <section class="apSec">
-        <h3>📄 Presentación</h3>
+      <section class="apSec" id="apSecPres">
+        <h3>📄 <span id="apPresTit">Presentación</span></h3>
         <div class="apG">
           <div class="c3"><label class="lab" for="ap_fecha_presentacion">Fecha</label><input type="text" id="ap_fecha_presentacion" data-ap="fecha_presentacion" placeholder="dd/mm/aaaa" autocomplete="off"></div>
-          <div class="c5"><label class="lab" for="ap_motivo">Motivo en la carátula</label><input type="text" id="ap_motivo" data-ap="motivo" list="apMotivos" maxlength="100" autocomplete="off" spellcheck="false">
+          <div class="c5 apMot"><label class="lab" for="ap_motivo" id="apMotLab">Motivo en la carátula</label><input type="text" id="ap_motivo" data-ap="motivo" list="apMotivos" maxlength="100" autocomplete="off" spellcheck="false">
             <datalist id="apMotivos"><option value="AUDIENCIA"></option><option value="ACDO ART 223 BIS"></option><option value="ACTA ACUERDO"></option></datalist></div>
-          <div class="c4"><label class="lab" for="ap_motivo_planilla">Motivo en la planilla</label><select id="ap_motivo_planilla" data-ap="motivo_planilla"></select></div>
+          <div class="c4 no-den"><label class="lab" for="ap_motivo_planilla">Motivo en la planilla</label><select id="ap_motivo_planilla" data-ap="motivo_planilla"></select></div>
+          <div class="c12 solo-den"><label class="lab" for="ap_correo_cuando">Mail en que llegó: día y hora (va en el Word)</label><input type="text" id="ap_correo_cuando" data-ap="correo_cuando" placeholder="14/12, 19:17" autocomplete="off"><div class="apInfo" id="denMail" aria-live="polite"></div></div>
         </div>
       </section>
     </div>
@@ -406,7 +427,7 @@
       <div class="notas" id="apNotas" style="display:none"></div>
       <div class="valid" id="apValid"></div>
       <div class="auto" id="apAuto"></div>
-      <div class="row"><button class="btn gris" id="apNueva">＋ Nueva</button></div>
+      <div class="row"><button class="btn sec" id="apSig" style="display:none"></button><button class="btn gris" id="apNueva">＋ Nueva</button></div>
     </div>
     <div class="muted solo-notif" id="sideHint">Acá aparecen la <b>Referencia GEDO</b>, el texto interno y las correcciones, después de generar.</div>
     <div id="sidePanel" class="solo-notif" style="display:none">
@@ -451,6 +472,7 @@ Recibís uno o varios PDFs. Pueden ser:
 - Providencia (PV): número PV-AAAA-XXXXXXXX-GCABA-DGRDT. Define la audiencia/cambio de fecha.
 - Presentación (RE): número RE-AAAA-XXXXXXXX-GCABA-DGRDT (a veces IF-...). Es el escrito de parte; de acá salen datos de la EMPRESA y EMAILS.
 - Acta de Audiencia (IF): número IF-AAAA-XXXXXXXX-GCABA-DGRDT.
+- Acta de audiencia FÍSICA ESCANEADA: la foto o el escaneo de un acta en papel, firmada a mano. Puede no tener número propio porque todavía no está en GEDO: ahí documento_notificado va "" (el número que figura como «EXPEDIENTE Nº 2026-12345678-GCABA-DGRDT» es el del EXPEDIENTE, no el del acta: escribilo EX-2026-12345678-GCABA-DGRDT). Leé con cuidado los nombres, las fechas, las horas, los emails y el link, aunque esté torcida o borrosa; si algo no se lee bien, ponelo igual y avisalo en "notas". Elegí el escenario como en cualquier otra acta.
 - Resolución (RESOL): número RESOL-AAAA-XXX-GCABA-SECTE.
 Número de expediente: EX-AAAA-XXXXXXXX-GCABA-DGRDT.
 
@@ -671,7 +693,7 @@ REGLAS DE FORMATO:
 8) ACTA: una parte AUSENTE y se fija nueva fecha (un solo mail a ambas partes):
 **[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. INCOMP. EMPRESA. SE FIJÓ NVA. FECHA DE AUD. PARA EL [D/M], [HH:MM] Hs. SE GENERÓ ACTA. NOTIFICADO. VINCULADO. AGENDADO. (si no compareció el sindicato: "INCOMP. SINDICATO"; si la nueva audiencia es virtual: "SE FIJÓ NVA. FECHA DE AUD. VIRTUAL PARA EL …")
 9) ACTA: reserva SIN nueva fecha (comparecen ambas):
-**[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. RESERVA POR 10 DIAS. SE GENERÓ ACTA. VINCULADO.
+**[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. RESERVA POR [N] DIAS. SE GENERÓ ACTA. VINCULADO. ([N] = los días que dice el acta; si no dice cuántos: "RESERVA.")
 9b) ACTA: CIERRE SIN nueva fecha (comparecen ambas; el acta dice cierre):
 **[EX] [SIGLA] - [EMPRESA]**. SE TOMÓ AUD. CIERRE. SE GENERÓ ACTA. VINCULADO.
 9c) ACTA: GUARDA TEMPORAL (el acta "ordena la guarda temporal del expediente"):
@@ -696,12 +718,18 @@ CONTACTOS CONOCIDOS (emails que la DGRDT ya tiene; usalos cuando una parte no tr
 - documento_notificado: número del documento que se notifica (la PV, el IF del acta o la RESOL/DI). Ej: "PV-2026-49127053-GCABA-DGRDT".
 - presentacion: número del RE/IF de la presentación de parte, si la hay; si no, "".
 - audiencia_fecha: fecha de la audiencia que se FIJA (la nueva) en formato DD/MM/AAAA. "" si el documento no fija audiencia.
+- audiencia_dia: el día de la semana de esa audiencia, tal como está escrito en el documento (ej. "martes"). "" si no hay.
 - audiencia_hora: hora de esa audiencia en formato HH:MM (24 h, normalizá "12.00" → "12:00"). "" si no hay.
 - modalidad: "presencial" o "virtual" (de la audiencia que se fija). "" si no hay.
 - link_meet: link de Google Meet copiado EXACTO del documento si es virtual; si no, "".
 - audiencia_anterior_fecha / audiencia_anterior_hora: solo en cambios de fecha (la audiencia que se deja sin efecto), mismos formatos.
 - fecha_presentacion: fecha de la presentación de parte (la del RE/IF de la presentación, ej. "Buenos Aires, Viernes 20 de Noviembre de 2026" → "20/11/2026"), formato DD/MM/AAAA. "" si no hay presentación.
+- reserva_dias: si el acta ordena la reserva por una cantidad de días, ese número (ej. "15"). "" si no dice.
 - resultado_acta: en actas de audiencia, "RESERVA" si el acta ordena la reserva de las actuaciones, "CIERRE" si ordena el cierre (o archivo) y "GUARDA TEMPORAL" si ordena la guarda temporal del expediente; "" en cualquier otro caso. Copialo de lo que DICE el acta.
+- acta_fecha: en actas, la fecha en que se HIZO la audiencia («a los 15 días del mes de diciembre de 2026» → "15/12/2026"), formato DD/MM/AAAA. "" si no es un acta.
+- ausente: en actas, quién NO compareció según el acta («por la parte empleadora… nadie comparece», «no comparece persona alguna», «incomparecencia de…»): "EMPRESA", "SINDICATO" o "AMBAS". "" si vinieron las dos partes o si no es un acta. Si son varias empresas y faltó alguna, es "EMPRESA".
+- ausentes: los nombres de los que NO comparecieron, uno por elemento, como figuran en el acta (cada empresa con su razón social por separado; el sindicato con su sigla entre paréntesis). [] si no faltó nadie.
+- emails_empresa: los emails que los documentos atribuyen a la empresa. emails_sindicato: los del sindicato. [] si no hay.
 - motivo: UNO de estos valores exactos según el objeto del reclamo: SALARIALES, ART 223 BIS, CONDICIONES LABORALES, PREMIOS, OTROS, SIN ESPECIFICAR, SOSTENIMIENTO DE TRABAJO, APLICACION DE CCT, CERTIF LIBRE CONFLICT COLEC. Si no está claro, "SIN ESPECIFICAR".
 - Los números de documento escribilos SIEMPRE completos y sin espacios (EX-AAAA-NNNNNNNN-GCABA-DGRDT; si el documento dice "EX-2026-49118422- -GCABA-DGRDT", escribí "EX-2026-49118422-GCABA-DGRDT").
 
@@ -731,6 +759,7 @@ const SCHEMA = {
     documento_notificado:{type:"STRING"},
     presentacion:{type:"STRING"},
     audiencia_fecha:{type:"STRING"},
+    audiencia_dia:{type:"STRING"},
     audiencia_hora:{type:"STRING"},
     modalidad:{type:"STRING"},
     link_meet:{type:"STRING"},
@@ -739,17 +768,21 @@ const SCHEMA = {
     fecha_presentacion:{type:"STRING"},
     motivo:{type:"STRING"},
     resultado_acta:{type:"STRING"},
+    reserva_dias:{type:"STRING"},
+    acta_fecha:{type:"STRING"},
+    ausente:{type:"STRING"},
+    ausentes:{type:"ARRAY", items:{type:"STRING"}},
+    emails_empresa:{type:"ARRAY", items:{type:"STRING"}},
+    emails_sindicato:{type:"ARRAY", items:{type:"STRING"}},
     notas:{type:"STRING"}
   },
   // Todos obligatorios ("" si no aplica): sin esto, la IA a veces omite datos que usan GEDO, el pase y la agenda.
   // Orden: primero extrae los datos del documento y recién después redacta el mail con esos datos.
-  required:["expediente","sindicato","sigla","empresa","tipo_documento","documento_notificado","presentacion","fecha_presentacion",
-    "escenario","resultado_acta","audiencia_fecha","audiencia_hora","modalidad","link_meet","audiencia_anterior_fecha","audiencia_anterior_hora","motivo",
-    "notificaciones","texto_interno","notas"],
-  propertyOrdering:["expediente","sindicato","sigla","empresa","tipo_documento","documento_notificado","presentacion","fecha_presentacion",
-    "escenario","resultado_acta","audiencia_fecha","audiencia_hora","modalidad","link_meet","audiencia_anterior_fecha","audiencia_anterior_hora","motivo",
-    "notificaciones","texto_interno","notas"]
+  required:["expediente","sindicato","sigla","empresa","emails_sindicato","emails_empresa","tipo_documento","documento_notificado","presentacion","fecha_presentacion",
+    "acta_fecha","ausente","ausentes","resultado_acta","reserva_dias","audiencia_dia","audiencia_fecha","audiencia_hora","modalidad","link_meet","audiencia_anterior_fecha","audiencia_anterior_hora",
+    "escenario","motivo","notificaciones","texto_interno","notas"]
 };
+SCHEMA.propertyOrdering=SCHEMA.required;
 
 const ESC_LABEL = {
   audiencia_presencial:"Audiencia presencial (con presentación)",
@@ -769,7 +802,8 @@ const ESC_LABEL = {
 const $ = id => document.getElementById(id);
 function toast(msg, kind){ const t=$("toast"); t.textContent=msg; t.className="toast show "+(kind||""); clearTimeout(t._t); t._t=setTimeout(()=>t.className="toast",2800); }
 function getKey(){ return localStorage.getItem("dgrdt_gemini_key")||""; }
-function getModel(){ return localStorage.getItem("dgrdt_gemini_model")||"auto"; }
+// El modelo elegido en «⚙️ Clave de IA»; si ya no es de los buenos gratuitos (ej. los 2.5), vale el automático
+function getModel(){ const m=localStorage.getItem("dgrdt_gemini_model")||"auto"; return rankModelo(m)>0 && !/^gemini-[12]\b/.test(m) ? m : "auto"; }
 
 async function fileToBase64(file){
   const buf = await file.arrayBuffer();
@@ -835,6 +869,20 @@ function cargarPdfjs(){
   });
   return _pdfjs;
 }
+// El lector entrega el renglón en pedacitos y a veces corta una palabra («L»+«ínea», «1»+«7:45»): se separan solo donde hay un
+// espacio de verdad o cambia el renglón.
+function unirTexto(items){
+  let s="", ant=null;
+  for(const it of items){
+    if(ant && it.str){
+      const [,b,c,,x,y]=it.transform, [,ba,,,xa,ya]=ant.transform, alto=Math.max(Math.abs(ant.transform[3]), ant.height, 4), hueco=x-(xa+ant.width);
+      if(b || c || ba || Math.abs(y-ya)>alto*.5 || hueco>alto*.14 || hueco<-alto*.6) s+=" ";
+    }
+    s+=it.str+(it.hasEOL?" ":"");
+    if(it.str.trim()) ant=it;
+  }
+  return s.replace(/[ \u00a0]{2,}/g," ");
+}
 async function textoPdf(file){
   const lib=await cargarPdfjs();
   const doc=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
@@ -842,7 +890,7 @@ async function textoPdf(file){
   for(let i=1;i<=Math.min(doc.numPages,40);i++){
     const pag=await doc.getPage(i);
     const tc=await pag.getTextContent();
-    out+=tc.items.map(it=>it.str).join(" ")+"\n";
+    out+=unirTexto(tc.items)+"\n";
     // los hipervínculos (ej. el link de Meet detrás de una palabra) no salen en el texto: se agregan aparte
     try{
       const links=(await pag.getAnnotations()).map(a=>a.url||a.unsafeUrl).filter(Boolean);
@@ -883,6 +931,11 @@ async function extraerTextos(){
       if(!FILE_NUM[f.name]) FILE_NUM[f.name]=numDeTexto(t)||"";
     }catch(e){ /* sin texto: igual se puede notificar */ }
   }
+  // una denuncia de EMOVA no se notifica: se abre el expediente
+  const den=FILES.filter(f=>denLeer(FILE_TXT[f.name], f.name));
+  if(den.length && !CONV.length && !AP.corriendo && !$("btnGen").disabled){
+    FILES=FILES.filter(f=>!den.includes(f)); renderFiles(); ponerModo("ap"); apAgregar(den); toast("Es una denuncia de EMOVA: la pasé a «Abrir expediente»","ok");
+  }
   refrescarAdjuntos();
 }
 
@@ -897,7 +950,9 @@ function derivarAdjuntos(u){
   if(!u || u.esTAD || !u.cuerpo) return;
   const nums=[]; lineasSeAdjunta(u.cuerpo.value).forEach(l=>numerosEn(l).forEach(n=>{ if(!nums.includes(n)) nums.push(n); }));
   u.adjSel=new Set(); u.adjFaltan=[];
-  nums.forEach(n=>{ const f=archivoPorNumero(n); if(f) u.adjSel.add(f.name); else u.adjFaltan.push(n); });
+  const F=(LAST_OUT||{}).fisica||{}, acta=FILES.some(f=>f.name===F.archivo)?F.archivo:"";      // el acta en papel: el agente adjunta la firmada en GEDO
+  nums.forEach(n=>{ const f=archivoPorNumero(n); if(f) u.adjSel.add(f.name); else if(acta && n===F.numero) u.adjSel.add(acta); else u.adjFaltan.push(n); });
+  if(acta && lineasSeAdjunta(u.cuerpo.value).some(l=>l.includes("IF-…"))) u.adjSel.add(acta);
   pintarAdjuntos(u);
 }
 function pintarAdjuntos(u){
@@ -935,7 +990,10 @@ function validar(){
   if(!LAST_OUT) return [];
   const res=[]; const add=(nivel,msg)=>res.push({nivel,msg});
   const faltaRe=reFaltantes();
-  const fa=fechaDeActa(LAST_OUT);
+  avisosLectura(false).forEach(m=>add("aviso",m));
+  avisosDatos(LAST_OUT).forEach(m=>add("aviso",m));
+  if(LAST_OUT.fisica) controlarFisica(LAST_OUT, add);
+  const fa=(LAST_OUT.fisica||{}).fechaAMano ? null : fechaDeActa(LAST_OUT);
   if(fa && fa.dice) add("aviso",`El acta dice que la audiencia fue el ${fa.dice.d} de ${MESES[fa.dice.m-1]} de ${fa.dice.a}, pero se firmó en GEDO en ${MESES[fa.m-1]}: parece un error de tipeo del acta. En el mail puse ${fechaDMA(fa,true)}.`);
   if(ASIG && ASIG.ex===LAST_OUT.expediente && ASIG.msg) add("aviso", ASIG.msg+" Si notificás igual, la vinculación y el pase quedan para hacer a mano.");
   if(faltaRe.length) add("aviso","La PV menciona "+faltaRe.join(", ")+" y no está entre los PDF: traelo con «📥 Traer el RE» y revisalo antes de notificar (de ahí salen los datos de la empresa).");
@@ -952,7 +1010,7 @@ function validar(){
       if(/FALTA/i.test(u.tad.value)) add(nivel,"Hay un dato «FALTA» en el bloque de TAD"+quien+".");
       const cuit=(b.cuit||"").replace(/\D/g,"");
       if(cuit.length!==11) add(nivel,"El CUIT del bloque de TAD"+quien+" tiene que tener 11 números (ahora: «"+(b.cuit||"vacío")+"»).");
-      if(!numerosEn(b.documentos).length) add(nivel,"En «Documentos a vincular» del bloque de TAD"+quien+" no hay números SADE (ej. RE-2026-…-GCABA-DGRDT / PV-…).");
+      if(!numerosEn(b.documentos).length && !(LAST_OUT.fisica && b.documentos.includes("IF-…"))) add(nivel,"En «Documentos a vincular» del bloque de TAD"+quien+" no hay números SADE (ej. RE-2026-…-GCABA-DGRDT / PV-…).");
       if(!b.mensaje) add(nivel,"Falta el «Mensaje:» del bloque de TAD"+quien+".");
       if(hayTexto && cuit.length===11 && !docs.replace(/\D/g,"").includes(cuit)) add("aviso","El CUIT "+b.cuit+" no aparece en los PDF"+quien+" — confirmá que sea el de la empresa.");
       return;
@@ -995,23 +1053,24 @@ function revalidar(){
   const box=$("validBox"); if(!box) return;
   const v=validar(); box.innerHTML="";
   v.forEach(x=>{ const d=document.createElement("div"); d.className="v "+x.nivel; d.textContent=(x.nivel==="error"?"⛔ ":"⚠️ ")+x.msg; box.appendChild(d); });
+  document.querySelectorAll("[data-fis]").forEach(e=>{ e.disabled=!!AUTO.corriendo; });      // el agente ya se llevó esos datos
   const b=$("btnAuto"); if(b){ const errs=v.filter(x=>x.nivel==="error").length; b.disabled=!!errs || !!AUTO.corriendo; b.title=errs?"Corregí los errores marcados en rojo":""; }
   return v;
 }
 
 /* ---------- Generar (llamar a Gemini) ---------- */
 $("btnGen").onclick = generar;
-// Lista de modelos a probar, de mejor a peor. Se actualiza sola con los modelos que Google tenga
-// disponibles para tu clave. Orden: Flash (rápido y muy bueno) > Pro (lento, casi sin cupo gratis) >
-// Flash-Lite (el más rápido, de reserva); dentro de cada uno, el más nuevo primero.
-let MODEL_FALLBACK = ["gemini-2.5-flash","gemini-2.5-pro","gemini-2.5-flash-lite"];
+// Modelos GRATIS, de mejor a peor (se actualiza sola con los que Google tenga para tu clave). Los demás (Pro, Carbon, Neon,
+// Argon) no tienen cupo gratis: ni se prueban. Orden: Hydrogen (Gemini 4, el mejor de los gratuitos) > Flash > Flash-Lite
+// (el más rápido, de reserva); dentro de cada uno, el más nuevo primero.
+let MODEL_FALLBACK = ["gemini-4-hydrogen","gemini-3.8-flash","gemini-3.5-flash","gemini-3.5-flash-lite","gemini-3.1-flash-lite"];
 function rankModelo(id){
-  const m=/^gemini-(\d+(?:\.\d+)?)-(pro|flash-lite|flash)(.*)$/.exec(String(id||""));
+  const m=/^gemini-(\d+(?:\.\d+)?)-(hydrogen|flash-lite|flash)(.*)$/.exec(String(id||""));
   if(!m) return -1;
   const resto=m[3]||"";
   if(/tts|image|audio|live|embedding|computer|robotics|search|customtools|8b/i.test(resto)) return -1;
   const ver=parseFloat(m[1]);
-  const tier={"flash":3,"pro":2,"flash-lite":1}[m[2]]||0;
+  const tier={"hydrogen":4,"flash":3,"flash-lite":1}[m[2]]||0;
   const estable = resto==="" ? 0.5 : (/latest/i.test(resto) ? 0.4 : (/preview|exp/i.test(resto) ? 0 : 0.2));
   return (m[2]==="flash-lite" ? 0 : 100) + ver*10 + tier + estable;
 }
@@ -1022,14 +1081,14 @@ function aplicarModelos(list){
   const sel=$("cfgModel"), actual=getModel();
   sel.innerHTML="";
   const auto=document.createElement("option"); auto.value="auto";
-  auto.textContent="Automático — el mejor que esté respondiendo"; sel.appendChild(auto);
+  auto.textContent="Automático — el mejor gratuito ("+list[0]+")"; sel.appendChild(auto);
   list.slice(0,12).forEach(id=>{ const o=document.createElement("option"); o.value=id; o.textContent=id; sel.appendChild(o); });
   sel.value=[...sel.options].some(o=>o.value===actual)?actual:"auto";
 }
 async function descubrirModelos(forzar){
   const key=getKey(); if(!key) return;
   try{
-    const c=JSON.parse(localStorage.getItem("dgrdt_models")||"null");
+    const c=JSON.parse(localStorage.getItem("dgrdt_modelos")||"null");
     if(!forzar && c && Date.now()-c.t<12*3600e3 && Array.isArray(c.list) && c.list.length){ aplicarModelos(c.list); return; }
   }catch(e){}
   try{
@@ -1039,7 +1098,7 @@ async function descubrirModelos(forzar){
     const list=d.models.filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent"))
       .map(m=>String(m.name||"").replace(/^models\//,"")).filter(id=>rankModelo(id)>0)
       .sort((a,b)=>rankModelo(b)-rankModelo(a));
-    if(list.length){ localStorage.setItem("dgrdt_models",JSON.stringify({t:Date.now(),list})); aplicarModelos(list); }
+    if(list.length){ localStorage.setItem("dgrdt_modelos",JSON.stringify({t:Date.now(),list})); aplicarModelos(list); }
   }catch(e){}
 }
 // Salud de cada modelo (se guarda en este navegador):
@@ -1067,20 +1126,20 @@ async function buildParts(){
   return parts;
 }
 
-const ESPERA_RESPALDO = 15000;  // si el modelo no contesta en 15 s, se suma otro en paralelo
-const TOPE_MODELO = 45000;      // un modelo que tarda más que esto se da por colgado
+const VENTAJA_MEJOR = 5000;     // al mejor modelo se le da esta ventaja antes de poner a leer a uno de respaldo
+const ESPERA_MEJOR = 14000;     // si el de respaldo ya terminó, hasta acá (desde el arranque) se espera al mejor
+const ESPERA_RESPALDO = 12000;  // si uno de respaldo no contesta en 12 s, se suma otro
+const TOPE_MODELO = 45000;      // uno de respaldo que tarda más que esto se da por colgado
+const TOPE_MEJOR = 85000;       // hasta cuándo se insiste con el mejor (si ya se mostró lo del respaldo, para revisarlo)
 const TOPE_TOTAL = 120000;      // nunca se espera más de 2 minutos en total
 const SIN_AJUSTE = new Set();   // modelos que no aceptan el nivel de razonamiento pedido
 
 // Razonamiento bajo: responde varias veces más rápido y para este trabajo da el mismo resultado
 // (probado con casos reales: mismo escenario, fechas, mails y texto).
 function ajusteRazonamiento(model){
-  const m=/^gemini-(\d+(?:\.\d+)?)-(pro|flash-lite|flash)/.exec(model)||[];
-  const ver=parseFloat(m[1]||"0");
+  const ver=parseFloat((/^gemini-(\d+(?:\.\d+)?)-/.exec(model)||[])[1]||"0");
   if(SIN_AJUSTE.has(model) || !ver) return null;
-  if(ver>=3) return {thinkingLevel:"low"};
-  if(ver>=2.5) return m[2]==="pro" ? {thinkingBudget:128} : {thinkingBudget:0};
-  return null;
+  return ver>=3 ? {thinkingLevel:"low"} : ver>=2.5 ? {thinkingBudget:0} : null;
 }
 
 // `tarea` = { prompt, schema, conv, alLeer }: otra lectura que no es la notificación (ej. abrir un expediente).
@@ -1095,10 +1154,10 @@ async function callGemini(model, contents, signal, tarea){
 }
 
 // Un intento con un modelo. Devuelve {ok:true,out,txt} o {ok:false,tipo,msg}.
-async function probarModelo(model, signal, tarea){
+async function probarModelo(model, signal, tarea, conv){
   for(let vuelta=0; vuelta<2; vuelta++){
     let res;
-    try{ res=await callGemini(model, tarea?tarea.conv:CONV, signal, tarea); }
+    try{ res=await callGemini(model, conv, signal, tarea); }
     catch(e){
       if(signal.aborted) return {ok:false, tipo:"cancelado"};
       const m=e.message||"";
@@ -1115,76 +1174,199 @@ async function probarModelo(model, signal, tarea){
     if(/API key|API_KEY_INVALID|invalid.*key|key.*invalid/i.test(msg)) return {ok:false, tipo:"clave", msg:"La clave de Gemini no es válida. Revisala en ⚙️. Tiene que empezar con AIza…"};
     if(res.status===400 && /thinking/i.test(msg) && !SIN_AJUSTE.has(model)){ SIN_AJUSTE.add(model); continue; } // reintenta sin el ajuste
     if(res.status===429 || /RESOURCE_EXHAUSTED|quota/i.test(msg)){
-      pausar(model, Math.min(Math.max(parseRetryDelay(res.data), 15*MIN), 12*60*MIN));  // sin cupo: hasta que Google lo libere
+      const porDia=/PerDay/i.test(JSON.stringify(res.data));            // sin cupo: por hoy, o nada más por un minuto
+      pausar(model, porDia ? 3*60*MIN : Math.min(Math.max(parseRetryDelay(res.data), MIN), 30*MIN));
       return {ok:false, tipo:"limite", msg};
     }
-    pausar(model, 30*MIN);   // saturado (503), no disponible (404) u otro error propio del modelo
+    if(res.status===404){ pausar(model, 12*60*MIN); return {ok:false, tipo:"noesta", msg}; }
     return {ok:false, tipo: (res.status>=500 || /high demand|overloaded|UNAVAILABLE/i.test(msg)) ? "saturado" : "otro", msg};
   }
   return {ok:false, tipo:"otro", msg:"El modelo no aceptó el pedido."};
 }
 
-// Ejecuta un turno con la IA usando TODA la conversación (CONV).
-// Empieza por el mejor modelo que venga andando; si uno está saturado pasa al siguiente al instante,
-// si tarda suma otro en paralelo, y se queda con la primera respuesta buena.
-async function runTurn(onMsg, tarea){
+// Los modelos a usar: primero el mejor; de respaldo, primero los que vienen respondiendo (últimas 24 h).
+function ordenModelos(){
   const chosen=getModel();
   let lista = chosen==="auto" ? MODEL_FALLBACK.slice() : [chosen, ...MODEL_FALLBACK.filter(m=>m!==chosen)];
   const libres = lista.filter(m=>!enPausa(m));
   if(libres.length) lista = libres;   // si todos están en pausa, probar igual
-  if(chosen==="auto"){                // primero los que respondieron bien en las últimas 24 h (mismo orden)
-    const andan = lista.filter(m=>anduvoHace(m, 24*60*MIN));
-    lista = [...andan, ...lista.filter(m=>!andan.includes(m))];
-  }
-  // leer una presentación es corto (4 a 12 s): si un modelo se demora, se suma otro enseguida
-  const espera=tarea?7000:ESPERA_RESPALDO, enPar=tarea?3:2;
-  const t0=Date.now(), activos=new Map();
-  let idx=0, detalle="", fin=null, estadoTxt="", tRespaldo=null, tTotal=null, reloj=null;
-  const decir=t=>{ estadoTxt=t; if(onMsg) onMsg(t+"  ·  "+Math.round((Date.now()-t0)/1000)+" s"); };
-  const conDetalle=s=>s+(detalle?(" · Detalle: "+detalle.slice(0,160)):"");
+  const [mejor,...resto]=lista, andan=resto.filter(m=>anduvoHace(m, 24*60*MIN));
+  return [mejor, ...andan, ...resto.filter(m=>!andan.includes(m))];
+}
+
+// Ejecuta un turno con la IA usando TODA la conversación (CONV), o la lectura de `tarea`.
+// Lee SIEMPRE el mejor modelo gratuito. Cuando Google lo tiene saturado (contesta 503 o tarda), se lo vuelve a pedir y
+// mientras tanto lee uno de respaldo, que es más rápido pero se equivoca más. Si el mejor no llega en unos segundos se
+// muestra lo del respaldo, y con `alRevisar` el mejor lo sigue leyendo por atrás (recibe su lectura, o {ok:false}).
+async function runTurn(onMsg, tarea, alRevisar){
+  const [mejor,...resto]=ordenModelos(), conv=tarea?tarea.conv:CONV.slice();      // (CONV cambia cuando se muestra una lectura)
+  const t0=Date.now(), hace=()=>Date.now()-t0, activos=new Map(), tms=[];
+  let idx=0, detalle="", fin=null, guardada=null, vive=true, estadoTxt="", tRespaldo=null, reloj=null;
+  const decir=t=>{ estadoTxt=t; if(onMsg && !fin) onMsg(t+"  ·  "+Math.round(hace()/1000)+" s"); };
   return await new Promise(resolve=>{
     const terminar=r=>{
-      if(fin) return; fin=r;
-      clearInterval(reloj); clearTimeout(tRespaldo); clearTimeout(tTotal);
-      for(const [m,a] of activos){ clearTimeout(a.tm); if(Date.now()-a.inicio>20000) pausar(m, 30*MIN); a.ctl.abort(); } // el lento descansa
-      activos.clear();
-      resolve(r);
+      if(fin) return; fin={mejor, revisando:false, ...r};
+      clearInterval(reloj); clearTimeout(tRespaldo); tms.forEach(clearTimeout);
+      for(const [m,ctl] of activos) if(!(m===mejor && fin.revisando)) ctl.abort();
+      resolve(fin);
     };
-    const lanzar=(previo)=>{
-      if(fin || activos.size>=enPar) return;
-      if(idx>=lista.length){
-        if(!activos.size) terminar({ok:false, error:conDetalle("Ningún modelo gratuito de la IA respondió (están saturados o sin cupo). Esperá 1–2 minutos y reintentá.")});
-        return;
+    const entregar=(model,r)=>{
+      if(fin) return;
+      marcarOk(model);
+      try{
+        if(tarea) tarea.alLeer(r.out);
+        else{ CONV.push({ role:"model", parts:[{text:r.txt}] }); render(r.out); }
+      }catch(e){ console.error(e); terminar({ok:false, error:"No se pudo mostrar lo que leyó la IA: "+(e.message||e)}); return; }
+      terminar({ok:true, model, txt:r.txt, segundos:Math.round(hace()/1000), revisando:vive && model!==mejor && !!alRevisar, releer:()=>conElMejor(Date.now()+TOPE_MEJOR)});
+    };
+    const leer=async(model, tope)=>{
+      const ctl=new AbortController(); let vencido=false;
+      const tm=setTimeout(()=>{ vencido=true; ctl.abort(); }, tope);
+      activos.set(model, ctl);
+      const r=await probarModelo(model, ctl.signal, tarea, conv).catch(e=>({ok:false, tipo:"otro", msg:String(e&&e.message||e)}));
+      clearTimeout(tm); activos.delete(model);
+      if(vencido && !r.ok){ r.tipo="lento"; r.msg=`no respondió en ${Math.round(tope/1000)} s`; }
+      if(!r.ok && r.msg) detalle=model+": "+r.msg;
+      if(r.ok && !tarea) await Promise.race([TEXTOS, sleep(5000)]);      // los controles usan el texto de los PDF
+      return r;
+    };
+    // el mejor: mientras Google diga que está saturado, se le insiste
+    const conElMejor=async(hasta, alFallar)=>{
+      let r={ok:false};
+      for(let i=1; Date.now()<hasta && !(alFallar && fin && !fin.revisando); i++){
+        r=await leer(mejor, Math.max(5000, Math.min(60000, hasta-Date.now())));
+        if(r.ok || ["clave","red","limite","noesta","cancelado"].includes(r.tipo)) break;
+        if(alFallar) alFallar(r);
+        await sleep(Math.min(8000, 1500*i));
       }
-      const model=lista[idx++];
-      const a={ inicio:Date.now(), ctl:new AbortController(), vencido:false };
-      a.tm=setTimeout(()=>{ a.vencido=true; a.ctl.abort(); }, TOPE_MODELO);
-      activos.set(model, a);
-      decir((typeof previo==="string" ? previo+" " : "") + (activos.size>1 ? "Sumo otro modelo en paralelo ("+model+")…" : (idx===1 ? "Leyendo los documentos con IA ("+model+")…" : "Probando con "+model+"…")));
-      clearTimeout(tRespaldo); tRespaldo=setTimeout(lanzar, espera);
-      probarModelo(model, a.ctl.signal, tarea).catch(e=>({ok:false, tipo:"otro", msg:String(e&&e.message||e)})).then(async r=>{
-        clearTimeout(a.tm); activos.delete(model);
-        if(r.ok && !tarea) await Promise.race([TEXTOS, sleep(5000)]);      // los controles usan el texto de los PDF
+      if(r.ok) marcarOk(mejor);
+      return r;
+    };
+    const sinNadie=()=>{
+      if(fin || guardada || vive || activos.size || idx<resto.length) return;
+      terminar({ok:false, error:"Ningún modelo gratuito de la IA respondió (están saturados o sin cupo). Esperá 1–2 minutos y reintentá."+(detalle?" · Detalle: "+detalle.slice(0,160):"")});
+    };
+    const respaldo=(otro)=>{                                              // `otro`: aunque ya haya uno leyendo
+      const leyendo=[...activos.keys()].filter(m=>m!==mejor).length;
+      if(fin || guardada || leyendo>(otro?1:0)) return;
+      if(idx>=resto.length){ sinNadie(); return; }
+      const model=resto[idx++];
+      decir(`${mejor} está ${vive?"cargado":"sin responder"}: también lee ${model}…`);
+      clearTimeout(tRespaldo); tRespaldo=setTimeout(()=>respaldo(true), ESPERA_RESPALDO);
+      leer(model, TOPE_MODELO).then(r=>{
         if(fin) return;
-        if(r.ok){
-          marcarOk(model);
-          try{
-            if(tarea) tarea.alLeer(r.out);
-            else{ CONV.push({ role:"model", parts:[{text:r.txt}] }); render(r.out); }
-          }catch(e){ console.error(e); terminar({ok:false, error:"No se pudo mostrar lo que leyó la IA: "+(e.message||e)}); return; }
-          terminar({ok:true, model, segundos:Math.round((Date.now()-t0)/1000)});
+        if(r.ok && !guardada){
+          guardada=[model,r];
+          if(!vive || hace()>=ESPERA_MEJOR){ entregar(model,r); return; }
+          decir(`Ya lo leyó ${model}; espero unos segundos al mejor (${mejor})…`);
+          tms.push(setTimeout(()=>entregar(model,r), ESPERA_MEJOR-hace()));
           return;
         }
         if(r.tipo==="clave" || r.tipo==="red"){ terminar({ok:false, error:r.msg}); return; }
-        if(r.tipo==="cancelado" && a.vencido){ pausar(model, 30*MIN); r.msg="no respondió en "+(TOPE_MODELO/1000)+" s"; }
-        detalle=model+": "+(r.msg||r.tipo);
-        lanzar(r.tipo==="saturado" ? model+" está saturado." : (r.tipo==="limite" ? model+" sin cupo gratis." : ""));
+        if(["saturado","otro","lento"].includes(r.tipo)) pausar(model, (r.tipo==="lento"?30:10)*MIN);
+        respaldo(true);
       });
     };
-    tTotal=setTimeout(()=>terminar({ok:false, error:conDetalle("La IA no respondió a tiempo (Google está muy cargado). Reintentá en un momento.")}), TOPE_TOTAL);
+    tms.push(setTimeout(()=>terminar({ok:false, error:"La IA no respondió a tiempo (Google está muy cargado). Reintentá en un momento."+(detalle?" · Detalle: "+detalle.slice(0,160):"")}), TOPE_TOTAL));
     reloj=setInterval(()=>{ if(estadoTxt) decir(estadoTxt); }, 1000);
-    lanzar();
+    decir("Leyendo los documentos con IA ("+mejor+")…");
+    tRespaldo=setTimeout(respaldo, VENTAJA_MEJOR);
+    conElMejor(t0+TOPE_MEJOR, ()=>respaldo()).then(r=>{
+      vive=false;
+      if(fin){ if(fin.revisando) alRevisar(r); return; }
+      if(r.ok) entregar(mejor, r);
+      else if(r.tipo==="clave" || r.tipo==="red") terminar({ok:false, error:r.msg});
+      else if(guardada) entregar(...guardada);
+      else{ respaldo(); sinNadie(); }
+    });
   });
+}
+
+/* ---------- La segunda lectura: el mejor modelo revisa lo que leyó el de respaldo ---------- */
+// Si coinciden, queda confirmado. Si no, se corrige solo; y si ya tocaste algo, te dice en qué no coinciden.
+const DATOS_LECTURA={ escenario:"Qué se notifica", expediente:"Expediente", sigla:"Sindicato", empresa:"Empresa", documento_notificado:"Documento", presentacion:"Presentación",
+  audiencia_fecha:"Fecha de la audiencia", audiencia_hora:"Hora", modalidad:"Modalidad", link_meet:"Link de Meet", audiencia_anterior_fecha:"Audiencia anterior", acta_fecha:"Fecha del acta",
+  ausente:"Quién faltó", resultado_acta:"Lo que ordena el acta", reserva_dias:"Días de reserva", vias:"Notificaciones", mails:"Emails" };
+const DATOS_AP={ empresa_nombre:"Empresa", empresa_cuit:"CUIT", empresa_calle:"Calle", empresa_altura:"Altura", empresa_piso:"Piso", empresa_depto:"Dpto.", empresa_cp:"CP", empresa_email:"Mail de la empresa",
+  otras_empresas:"Otras empresas", sindicato_sigla:"Sindicato", sindicato_cuit:"CUIT del sindicato", sindicato_domicilio:"Domicilio del sindicato", sindicato_email:"Correo del sindicato", fecha_presentacion:"Fecha", motivo:"Motivo", motivo_planilla:"Motivo en la planilla",
+  denuncia_emova:"Denuncia de EMOVA", denuncia_ref:"Qué denuncia", denuncia_partes:"Sindicatos denunciados" };
+let LECTURA=null;    // { ap, out: lo que está en pantalla, txt, mejor, estado: revisando|ok|corregida|distinta|sola, difs, nueva, releer }
+let TOCADO=false;    // ¿cambiaste algo de la notificación desde que apareció?
+["input","change"].forEach(ev=>["cardOut","sidePanel"].forEach(id=>$(id).addEventListener(ev, e=>{ if(e.target.id!=="chatMsg") TOCADO=true; }, true)));
+const SOLO_MAILS=["escenario","documento_notificado","presentacion","audiencia_anterior_fecha","vias"];      // en la audiencia física, eso lo arma la tarjeta
+function compararLecturas(a, b, ap){
+  const fis=!ap && !!(LAST_OUT||{}).fisica;
+  const lista=o=>{ const n=o.notificaciones||[]; return ap?o:fis?{...o, ausentes:[].concat(o.ausentes||[]).map(apClave).sort().join(", "), mails:parseEmails([].concat(o.emails_empresa||[],o.emails_sindicato||[]).join(";")).sort().join(", ")}:{...o, vias:n.map(x=>/tad/i.test(x.via)?"TAD":"Email").sort().join(" y "), mails:[...new Set(n.flatMap(x=>parseEmails([].concat(x.destinatarios||[]).join(";"))))].sort().join(", ")}; };
+  const x=lista(a), y=lista(b), ver=(k,v)=>String((k==="escenario" && ESC_LABEL[v]) || v || "—");
+  return Object.entries(ap?DATOS_AP:fis?{...DATOS_LECTURA, ausentes:"A quién se notifica"}:DATOS_LECTURA).filter(([k])=>!(fis && SOLO_MAILS.includes(k)) && apClave(x[k])!==apClave(y[k])).map(([k,nombre])=>({nombre, antes:ver(k,x[k]), ahora:ver(k,y[k])}));
+}
+const lecturaVigente=()=>LECTURA && (LECTURA.ap?AP.leido===LECTURA.out:LAST_OUT===LECTURA.out) ? LECTURA : null;
+const lecturaDifs=L=>(L.difs||[]).map(d=>`${d.nombre}: ${d.antes} → ${d.ahora}`);
+// Después de mostrar una lectura: si no la hizo el mejor modelo, queda anotada para revisar.
+function anotarLectura(r, ap){
+  LECTURA = r.model===r.mejor ? null : { ap:!!ap, out:ap?AP.leido:LAST_OUT, txt:r.txt, mejor:r.mejor, estado:r.revisando?"revisando":"sola", releer:r.releer };
+  pintarLectura();
+}
+function revisarLectura(r){
+  const L=lecturaVigente(); if(!L || L.estado!=="revisando") return;         // ya estás con otra cosa
+  if(!r.ok) L.estado="sola";
+  else{
+    L.nueva=r; L.difs=compararLecturas(JSON.parse(L.txt), JSON.parse(r.txt), L.ap);
+    if(!L.difs.length) L.estado="ok";
+    else if(L.ap ? !(AP.tocados.size || AP.refAMano || AP.textoAMano || AP.corriendo || AP.tid || AP.re || AP.ex) : !(TOCADO || AUTO.corriendo)){ aplicarLectura(); return; }
+    else{ L.estado="distinta"; toast("Ojo: el mejor modelo leyó algo distinto","err"); }
+  }
+  pintarLectura();
+}
+function aplicarLectura(){
+  const L=lecturaVigente(); if(!L || !L.nueva) return;
+  const out=JSON.parse(L.nueva.txt);
+  if(L.ap) apMostrar(out);
+  else{
+    if((CONV[CONV.length-1]||{}).role==="model") CONV[CONV.length-1]={ role:"model", parts:[{text:L.nueva.txt}] };
+    render(out); updateHistLast(LAST_OUT);
+  }
+  LECTURA={...L, out:L.ap?AP.leido:LAST_OUT, estado:"corregida"}; pintarLectura();
+}
+async function releerLectura(){
+  const L=lecturaVigente(); if(!L || !L.releer) return;
+  L.estado="revisando"; pintarLectura();
+  revisarLectura(await L.releer());
+}
+function pintarLectura(){
+  const L=lecturaVigente();
+  [["iaBox",false],["apIaBox",true]].forEach(([id,ap])=>{
+    const b=$(id), mia=L && L.ap===ap; b.style.display=mia?"block":"none"; b.innerHTML="";
+    if(!mia) return;
+    const difs=lecturaDifs(L).map(x=>"<br>· "+escapeHtml(x)).join(""), en=ap?AP.corriendo||AP.tid:AUTO.corriendo;
+    const [clase,html,boton,alTocar]={
+      revisando:["", '<div class="spin sm"></div> Leído por el modelo rápido. El mejor ('+escapeHtml(L.mejor)+") lo está revisando…"],
+      ok:["ok", "✓ Revisado por el mejor modelo: leyó lo mismo."],
+      corregida:["ojo", "🔎 El mejor modelo lo revisó y corrigió:"+difs],
+      distinta:["mal", "⚠️ "+(en?"El agente ya empezó con la primera lectura y el mejor modelo":"El mejor modelo")+" leyó distinto:"+difs+(en?"<br>Si la primera estaba mal, tocá «Descartar».":""), en?"":"Usar esta lectura", aplicarLectura],
+      sola:["ojo", "⚠️ Esto lo leyó el modelo rápido, que a veces se equivoca (Google tiene saturado al mejor). Controlá fechas, números y quién faltó.", L.releer?"🔁 Que lo revise el mejor":"", releerLectura] }[L.estado];
+    b.className="iaBox "+clase; b.innerHTML=html;
+    if(boton){ const x=document.createElement("button"); x.type="button"; x.className="btn sm"; x.textContent=boton; x.onclick=alTocar; b.append(document.createElement("br"), x); }
+  });
+  if(L && L.ap) apRevalidar(); else revalidar();
+}
+// Lo que hay que saber de la lectura antes de mandar algo
+function avisosLectura(ap){
+  const L=lecturaVigente(); if(!L || L.ap!==ap) return [];
+  return L.estado==="revisando" ? ["El mejor modelo todavía está revisando lo que leyó el rápido: si podés, esperá unos segundos."]
+    : L.estado==="sola" ? ["Lo leyó el modelo rápido y el mejor no lo pudo revisar: controlá fechas, números y quién faltó."]
+    : L.estado==="distinta" ? ["El mejor modelo leyó distinto: "+lecturaDifs(L).join(" · ")] : [];
+}
+// Datos que no cierran entre sí (no dependen de qué modelo leyó)
+const DIAS=["domingo","lunes","martes","miercoles","jueves","viernes","sabado"];
+function avisosDatos(o){
+  const res=[], f=apFecha(o.audiencia_fecha), dia=_norm(o.audiencia_dia).trim();
+  if(o.expediente && !o.fisica && !/^EX-\d{4}-\d{8}(?:\s*-\s*)+GCABA-[A-Z0-9]+$/i.test(o.expediente.trim())) res.push("El número de expediente parece incompleto: "+o.expediente+" (son 8 números después del año).");
+  if(f && DIAS.includes(dia) && DIAS[new Date(f.a,f.m-1,f.d).getDay()]!==dia) res.push(`El documento dice ${o.audiencia_dia} ${f.d}/${f.m}, pero ese día es ${DIAS[new Date(f.a,f.m-1,f.d).getDay()]}: confirmá la fecha de la audiencia.`);
+  if(f && _diasEntre(f,hoyDMA())<0) res.push(`La fecha de la audiencia (${fechaDMA(f,true)}) ya pasó: confirmala.`);
+  if(f && !o.fisica && ["reserva","cierre_empresa_ausente"].includes(o.escenario)) res.push(`La IA lo tomó como «${ESC_LABEL[o.escenario]}», pero también encontró una nueva audiencia para el ${fechaDMA(f,true)}: fijate cuál es.`);
+  if(!f && !o.fisica && ["nueva_audiencia_acta","acta_firma_nueva_fecha"].includes(o.escenario)) res.push("No encontré la fecha de la nueva audiencia: revisá el acta.");
+  return res;
 }
 
 async function generar(){
@@ -1196,9 +1378,10 @@ async function generar(){
   SCROLL_NEXT=true;
   try{
     CONV=[{ role:"user", parts: await buildParts() }];
-    const r=await runTurn(t=>{ $("loaderTxt").textContent=t; });
+    LECTURA=null;
+    const r=await runTurn(t=>{ $("loaderTxt").textContent=t; }, null, revisarLectura);
     if(!r.ok){ CONV=[]; $("errBox").innerHTML="⚠️ "+escapeHtml(r.error); $("errBox").style.display="block"; }
-    else { pushHist(LAST_OUT); toast("Leído en "+r.segundos+" s ("+r.model+")","ok"); }
+    else { pushHist(LAST_OUT); anotarLectura(r); toast("Leído en "+r.segundos+" s ("+r.model+")","ok"); }
   }catch(e){
     CONV=[]; $("errBox").textContent="⚠️ "+(e.message||e); $("errBox").style.display="block";
   }finally{
@@ -1216,7 +1399,7 @@ async function enviarCorreccion(){
   if(!CONV.length){ toast("Primero generá una notificación","err"); return; }
   $("chatMsg").value=""; addChatLine("user", msg);
   CONV.push({ role:"user", parts:[{text:"Corrección del usuario: "+msg+"\nReescribí la notificación COMPLETA aplicando esta corrección y devolvé el JSON (asunto, destinatarios, cuerpo, escenario, notas)."}] });
-  const btn=$("btnChat"), old=btn.textContent; btn.disabled=true; btn.textContent="…"; SCROLL_NEXT=false;
+  const btn=$("btnChat"), old=btn.textContent; btn.disabled=true; btn.textContent="…"; SCROLL_NEXT=false; LECTURA=null; pintarLectura();
   const r=await runTurn();
   btn.disabled=false; btn.textContent=old;
   if(r.ok){ addChatLine("ok","✓ Listo, actualicé la notificación de arriba. (Esta corrección aplica solo a esta notificación.)"); updateHistLast(LAST_OUT); }
@@ -1250,7 +1433,13 @@ function ajustarInterno(out){
   const res=String(out.resultado_acta||"").toUpperCase().replace(/[_\s]+/g," ").trim();
   if(res==="CIERRE") t=t.replace(/RESERVA(\s+POR\s+\d+\s+D[IÍ]AS)?/gi, "CIERRE");
   else if(res==="GUARDA TEMPORAL" && !/GUARDA TEMPORAL/i.test(t)) t=t.replace(/RESERVA(\s+POR\s+\d+\s+D[IÍ]AS)?|\bCIERRE\b/i, "GUARDA TEMPORAL");
-  return t.replace(/[ \t]{2,}/g," ");
+  else if(res==="RESERVA"){ const d=diasDeReserva(out); t=t.replace(/RESERVA(\s+POR\s+(\d+|\[?N\]?)\s+D[IÍ]AS)?/i, d?`RESERVA POR ${d} DIAS`:"RESERVA"); }
+  return t.replace(/\.\*\*\./g,".**").replace(/[ \t]{2,}/g," ");      // «S.A.**.» → un solo punto
+}
+// Por cuántos días es la reserva: sale del PDF («por un plazo de quince (15) días») o, si es un escaneo, de la IA.
+function diasDeReserva(out){
+  const m=/reserva[^.;]{0,140}?\(?\s*(\d{1,3})\s*\)?\s*d[ií]as/i.exec(Object.values(FILE_TXT).join("\n").replace(/\s+/g," "));
+  return (m && m[1]) || (/\d{1,3}/.exec(String(out.reserva_dias||""))||[""])[0];
 }
 // Lo que ORDENA el acta, leído directo del PDF (no depende de la IA): «ordena la guarda temporal»,
 // «ordena la reserva…», «ordena el cierre / archivo». Vacío si no hay un acta así entre los PDF.
@@ -1297,11 +1486,177 @@ function ponerFechaActa(out){
   });
 }
 
+/* ---------- Audiencia física: el acta en papel, escaneada ----------
+   El agente la genera en GEDO (ACTFO), la vincula y la agenda. Solo se notifica si alguien faltó Y se fijó otra fecha: a esa
+   parte y a nadie más. Si vinieron las dos, o quedó en reserva, cierre o guarda temporal, no sale ningún mail. */
+const FIS_RES={ "NUEVA AUDIENCIA":"Nueva fecha de audiencia", RESERVA:"Reserva", "GUARDA TEMPORAL":"Guarda temporal", CIERRE:"Cierre", ACUERDO:"Acuerdo" };
+const FIS_FALTA={ "":"Nadie: vinieron las dos partes", EMPRESA:"La empresa", SINDICATO:"El sindicato", AMBAS:"Las dos partes" };
+const DIA_LARGO=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
+const SEDE="en la sede de la Secretaria de Trabajo y Empleo del Gobierno de la Ciudad de Buenos Aires, Dirección General Relaciones del Trabajo, Gerencia Operativa Relaciones Laborales Colectivas, sita en Bartolomé Mitre 575, P.B., C.A.B.A.";
+const exCompleto=s=>{ const m=/EX\s*-?\s*(\d{4})\s*-\s*(\d{8})(?!\d)/i.exec(String(s||"")); return m?`EX-${m[1]}-${m[2]}-GCABA-DGRDT`:""; };
+let FIS_DE=null;      // de qué acta es la tarjeta que está dibujada
+let FIS_DICHO=null;   // lo que elegiste vos para estos PDF: {de, es}. Vale aunque la IA los vuelva a leer
+const estosPdf=()=>FILES.map(f=>f.name).join("|");
+
+// Los PDF que pueden ser el acta en papel: escaneos que no son una PV ni un RE (el que dice «acta» en el nombre, primero)
+function actasEscaneadas(){
+  const dice=f=>/act(?:a|[-_. ]*aud)/i.test(f.name);
+  return FILES.filter(f=>{ const n=FILE_NUM[f.name]||"";
+    return (FILE_ESC[f.name]===true || (FILE_ESC[f.name]===undefined && FILE_FIRMA[f.name]===null && !n)) && (!n || /^IF-/.test(n)); }).sort((a,b)=>dice(b)-dice(a));
+}
+function prepararFisica(o, aMano){
+  if(aMano) FIS_DICHO={de:estosPdf(), es:true};
+  else if(!o.fisica && FIS_DICHO && FILES.length && FIS_DICHO.de===estosPdf()){ if(FIS_DICHO.es) aMano=true; else o.fisica=false; }
+  if(o.fisica===false && !aMano) return;                        // dijiste que no es una audiencia física
+  if(!o.fisica){
+    const hay = aMano ? actasEscaneadas().concat(FILES) : ES_ACTA.includes(o.escenario) || apFecha(o.acta_fecha) ? actasEscaneadas() : [];
+    if(!hay.length) return;
+    const f=hay[0].name, res=String(o.resultado_acta||"").toUpperCase().replace(/[_\s]+/g," ").trim();
+    o.ia={ escenario:o.escenario, notificaciones:o.notificaciones, texto_interno:o.texto_interno, documento_notificado:o.documento_notificado, resultado_acta:o.resultado_acta };
+    o.expediente=exCompleto(o.expediente)||o.expediente||"";
+    if(!/^(EMPRESA|SINDICATO|AMBAS)$/.test(o.ausente||"")) o.ausente="";
+    o.modalidad=/^virt/i.test(o.modalidad||"") || /meet\.google/i.test(o.link_meet||"") ? "virtual" : o.modalidad?"presencial":"";
+    o.fisica={ archivo:f, numero:FILE_NUM[f]||"", firmada:!!FILE_FIRMA[f], dest:{}, cuits:[], tad:false,
+      resultado: apFecha(o.audiencia_fecha) ? "NUEVA AUDIENCIA" : FIS_RES[res] ? res : /\bACUERDO\b|\bACDO\b/i.test(o.texto_interno||"") ? "ACUERDO" : "" };
+  }
+  armarFisica(o);
+}
+const fechaFisica=o=>(!o.fisica.fechaAMano && fechaDeActa(o)) || apFecha(o.acta_fecha);
+const unirNombres=l=>l.length>1 ? l.slice(0,-1).join(", ")+" y "+l[l.length-1] : l[0]||"";
+// Con los datos de la tarjeta arma todo lo demás: la referencia, el renglón del Word y la notificación (si hace falta)
+function armarFisica(o){
+  const F=o.fisica, nueva=F.resultado==="NUEVA AUDIENCIA", falta=o.ausente||"", virtual=o.modalidad==="virtual";
+  const a=fechaFisica(o), f=apFecha(o.audiencia_fecha), hm=/^(\d{1,2})[:.](\d{2})$/.exec(String(o.audiencia_hora||"").trim()), hora=hm?hm[1].padStart(2,"0")+":"+hm[2]:"";
+  const sig=String(o.sigla||o.sindicato||"").trim().toUpperCase(), emp=String(o.empresa||"").trim().toUpperCase(), empSP=emp.replace(/\.$/,""), num=F.numero||"IF-…";
+  F.referencia=`ACT. AUD. ${sig} - ${emp}`+(a?" "+fechaDMA(a):"");
+  o.documento_notificado=F.numero;
+  o.escenario = nueva ? (falta?"nueva_audiencia_acta":"acta_firma_nueva_fecha") : F.resultado==="ACUERDO" ? "acuerdo" : F.resultado==="CIERRE" && falta ? "cierre_empresa_ausente" : "reserva";
+  o.resultado_acta = nueva || F.resultado==="ACUERDO" ? "" : F.resultado;
+  const dias=diasDeReserva(o);
+  const que = nueva ? `${falta==="AMBAS"?"INCOMP. AMBAS PARTES":falta?"INCOMP. "+falta:"COMPARECEN AMBAS PARTES"}. SE FIJÓ NVA. FECHA DE AUD. ${virtual?"VIRTUAL ":""}PARA EL ${f?f.d+"/"+f.m:"«FALTA: fecha»"}, ${hora||"«FALTA: hora»"} Hs. SE GENERÓ ACTA.${falta?" NOTIFICADO"+(F.tad?falta==="AMBAS"?" SINDICATO POR MAIL Y EMPRESA POR TAD":" POR TAD":"")+".":""} VINCULADO. AGENDADO.`
+    : F.resultado==="ACUERDO" ? "ACUERDO. SE GENERÓ ACTA. VINCULADO. PENDIENTE ACTO ADMINISTRATIVO."
+    : `${F.resultado==="RESERVA" && dias?`RESERVA POR ${dias} DIAS`:F.resultado||"«FALTA: qué se resolvió»"}. SE GENERÓ ACTA. VINCULADO.`;
+  o.texto_interno=`**${o.expediente} ${sig} - ${empSP}**. SE TOMÓ AUD. ${que}`;
+  o.notificaciones=[];
+  if(!nueva || !falta) return;
+  const nomS=(s=>!s || apClave(s)===apClave(sig) ? sig : apClave(s).endsWith(apClave(sig)) && /\)$/.test(s) ? s : `${s} (${sig})`)(String(o.sindicato||"").trim().toUpperCase());
+  const nomE=(l=>l.length?l:[emp])((o.ausentes||[]).map(x=>String(x).trim().toUpperCase()).filter(x=>x && !(falta==="AMBAS" && sig && apClave(x).includes(apClave(sig)))));
+  const aviso=`Por este medio, se notifica la nueva fecha de audiencia ${virtual?"virtual ":""}fijada para el día ${f?`${DIA_LARGO[new Date(f.a,f.m-1,f.d).getDay()]}, ${String(f.d).padStart(2,"0")} de ${MESES[f.m-1]} de ${f.a}`:"«FALTA: fecha de la nueva audiencia»"}, a las ${hora||"«FALTA: hora»"} horas ${virtual?`por medio de la plataforma digital GOOGLE MEET, link: ${o.link_meet||"«FALTA: link de Meet»"}`:SEDE}`;
+  const mail=(parte, nombres, mails, quien)=>{
+    const varios=nombres.length>1, dest=F.dest[parte]!==undefined ? F.dest[parte].split(/\s*[;\n]\s*/).filter(Boolean) : mails.length ? [...new Set(mails)] : [`«FALTA: email ${quien} (buscalo en Outlook)»`];
+    o.notificaciones.push({ via:"Email", parte, para:parte==="SINDICATO"?`Sindicato (${sig})`:parte==="AMBAS"?"Las dos partes":"Empresa "+unirNombres(nombres), destinatarios:dest, cuit:"", documentos_a_vincular:"",
+      asunto:`${o.expediente}. ${sig} - ${empSP}. NOTIFICA ${num}`,
+      cuerpo:`${varios?"Señores":"Señor"} ${unirNombres(nombres)}:\n\n${aviso}\n\nSe adjunta ACTA DE AUDIENCIA DEL ${a?fechaDMA(a,true):"«FALTA: fecha del acta»"} - ${num}.\n\n${varios?"Quedan ustedes debidamente notificados.":"Queda usted debidamente notificado."}` });
+  };
+  const mE=parseEmails([].concat(o.emails_empresa||[]).join(";")), mS=parseEmails([].concat(o.emails_sindicato||[]).join(";"));
+  if(!mS.length) mS.push(...parseEmails((AP.libreta[apClave(sig)]||{}).correo));
+  if(F.tad && falta!=="SINDICATO"){
+    if(falta==="AMBAS") mail("SINDICATO", [nomS], mS, "del sindicato");
+    nomE.forEach((n,i)=>o.notificaciones.push({ via:"TAD", parte:"EMPRESA", para:n, destinatarios:[], cuit:F.cuits[i]||"", documentos_a_vincular:num, asunto:"", cuerpo:aviso+" Queda usted debidamente notificado." }));
+  }
+  else if(falta==="EMPRESA") mail("EMPRESA", nomE, mE, "de la empresa");
+  else if(falta==="SINDICATO") mail("SINDICATO", [nomS], mS, "del sindicato");
+  else mail("AMBAS", [nomS,...nomE], [...mS,...mE], "de las partes");
+}
+// Cambiaste un dato de la tarjeta: se rehace todo con eso (sin perder los destinatarios que ya habías puesto)
+function cambiarFisica(k, v){
+  const o=LAST_OUT, F=o && o.fisica; if(!F || AUTO.corriendo) return;
+  guardarLoEscrito(o);
+  v=String(v).replace(/\s+/g," ").trim();
+  if(k==="resultado") F.resultado=v;
+  else if(k==="numero"){ F.numero=numSade(v,"IF"); F.numeroMal=!!v && !F.numero; }
+  else if(k==="archivo"){ F.archivo=v; F.numero=FILE_NUM[v]||""; F.firmada=!!FILE_FIRMA[v]; F.numeroMal=false; }
+  else if(k==="ausentes") o.ausentes=v.split(/\s*;\s*/).filter(Boolean);
+  else if(k==="expediente") o.expediente=exCompleto(v)||v.toUpperCase();
+  else if(k==="acta_fecha"){ o.acta_fecha=v; F.fechaAMano=true; }
+  else if(k==="ausente"){ o.ausente=v; o.ausentes=[]; F.dest={}; F.tad=false; }
+  else if(k==="tad") F.tad=!!v;
+  else o[k]=v;
+  render(o); TOCADO=true; updateHistLast(o);
+}
+function guardarLoEscrito(o){
+  const F=o.fisica; F.cuits=[];
+  UI.notifs.forEach(u=>{ if(u.esTAD) F.cuits.push(leerBloqueTad(u.tad.value).cuit); else if(!/FALTA/.test(u.dest.value)) F.dest[u.n.parte]=u.dest.value; });
+}
+// El acta ya salió firmada de GEDO: su número reemplaza al «IF-…» en lo que está a la vista
+function anotarActa(num){
+  const o=LAST_OUT, F=o && o.fisica; if(!F || F.numero || !num) return;
+  F.numero=num; o.documento_notificado=num;
+  const poner=x=>String(x||"").replaceAll("IF-…",num);
+  [UI.interno, ...UI.notifs.flatMap(u=>[u.asunto,u.cuerpo,u.tad])].forEach(e=>{ if(e) e.value=poner(e.value); });
+  o.texto_interno=poner(o.texto_interno); o.notificaciones.forEach(n=>["asunto","cuerpo","documentos_a_vincular"].forEach(k=>{ n[k]=poner(n[k]); }));
+  if($("fis_numero")) $("fis_numero").value=num;
+  UI.notifs.forEach(u=>{ if(!u.esTAD) derivarAdjuntos(u); });
+  updateHistLast(o);
+}
+function controlarFisica(o, add){
+  const F=o.fisica, a=fechaFisica(o), f=apFecha(o.audiencia_fecha), hm=/^(\d{1,2})[:.](\d{2})$/.exec(String(o.audiencia_hora||"").trim());
+  if(!FILES.some(x=>x.name===F.archivo)) add("error",`Falta el PDF del acta («${F.archivo}»): volvé a subirlo.`);
+  if(F.numeroMal) add("error","El número del acta no es válido (ej.: IF-2026-12345678-GCABA-DGRDT).");
+  else if(F.firmada && !F.numero) add("error","Esta acta ya está firmada en GEDO: escribí su número (IF) en la tarjeta, así no se genera dos veces.");
+  if(!exCompleto(o.expediente)) add("error","El número de expediente del acta no está completo: son 8 números después del año.");
+  if(!String(o.sigla||"").trim()) add("error","Falta la sigla del sindicato."); if(!String(o.empresa||"").trim()) add("error","Falta la empresa.");
+  if(!a) add("error","Falta la fecha de la audiencia que se hizo (dd/mm/aaaa).");
+  else{ const d=_diasEntre(hoyDMA(),a); if(d<0 || d>20) add("aviso",`Según el acta, la audiencia fue el ${fechaDMA(a,true)} (${d<0?"todavía no llegó":"hace "+d+" días"}): confirmá la fecha.`); }
+  if(!F.resultado) add("error","Elegí en la tarjeta qué se resolvió en la audiencia.");
+  if(F.resultado!=="NUEVA AUDIENCIA") return;
+  if(!f) add("error","Falta la fecha de la nueva audiencia (dd/mm/aaaa).");
+  else if(a && _diasEntre(f,a)<=0) add("error","La nueva audiencia tiene que ser posterior a la que se hizo.");
+  else if([0,6].includes(new Date(f.a,f.m-1,f.d).getDay())) add("aviso",`El ${fechaDMA(f,true)} es ${DIA_LARGO[new Date(f.a,f.m-1,f.d).getDay()]}: confirmá la fecha.`);
+  if(!hm || +hm[1]>23 || +hm[2]>59) add("error","Falta la hora de la nueva audiencia (ej.: 09:30).");
+  else if(+hm[1]<7 || +hm[1]>19) add("aviso",`La nueva audiencia es a las ${hm[0]}: confirmá la hora.`);
+  if(!o.modalidad) add("error","Elegí si la nueva audiencia es virtual o presencial.");
+}
+function pintarFisica(o){
+  const box=$("fisBox"), F=o && o.fisica;
+  if(!F){
+    FIS_DE=null; box.innerHTML="";
+    const puede=o && FILES.length && ES_ACTA.includes(o.escenario) && (o.fisica===false || FILES.some(f=>!FILE_NUM[f.name]));
+    box.style.display=puede?"":"none";
+    if(puede){ box.innerHTML='<span class="muted" style="font-size:13px">¿Es un acta en papel, de una audiencia física? <a href="#">Sí: generarla en GEDO (ACTFO)</a></span>';
+      box.querySelector("a").onclick=e=>{ e.preventDefault(); if(AUTO.corriendo) return; prepararFisica(o,true); render(o); TOCADO=true; updateHistLast(o); }; }
+    return;
+  }
+  box.style.display="";
+  if(FIS_DE!==F){
+    FIS_DE=F;
+    const a=fechaFisica(o), hay=actasEscaneadas(), archivos=Object.fromEntries((hay.length?hay:[{name:F.archivo}]).map(f=>[f.name,f.name]));
+    const caja=(c,k,t,x)=>`<div class="${c}" data-caja="${k}"><label class="lab" for="fis_${k}">${t}</label>${x}</div>`;
+    const inp=(c,k,t,v,ej)=>caja(c,k,t,`<input type="text" id="fis_${k}" data-fis="${k}" value="${escapeHtml(v||"")}" placeholder="${ej||""}" autocomplete="off" spellcheck="false">`);
+    const sel=(c,k,t,l,v)=>caja(c,k,t,`<select id="fis_${k}" data-fis="${k}">${Object.entries(l).map(([x,y])=>`<option value="${escapeHtml(x)}"${x===v?" selected":""}>${escapeHtml(y)}</option>`).join("")}</select>`);
+    box.innerHTML=`<h3>🖋️ Acta de audiencia física <span class="muted">revisá lo que se leyó del acta</span></h3><div class="apG">`+
+      inp("c5","expediente","Expediente",o.expediente,"EX-AAAA-NNNNNNNN-GCABA-DGRDT")+inp("c2","sigla","Sindicato",o.sigla)+inp("c5","empresa","Empresa",o.empresa)+
+      inp("c3","acta_fecha","Fecha de esta audiencia",a?fechaDMA(a,true):o.acta_fecha,"dd/mm/aaaa")+sel("c4","ausente","¿Quién faltó?",FIS_FALTA,o.ausente||"")+sel("c5","resultado","¿Qué se resolvió?",{...(F.resultado?{}:{"":"— elegí —"}),...FIS_RES},F.resultado)+
+      inp("c3","audiencia_fecha","Nueva audiencia",o.audiencia_fecha,"dd/mm/aaaa")+inp("c2","audiencia_hora","Hora",o.audiencia_hora,"09:30")+sel("c3","modalidad","Modalidad",{...(o.modalidad?{}:{"":"— elegí —"}),presencial:"Presencial",virtual:"Virtual (Meet)"},o.modalidad||"")+inp("c4","link_meet","Link de Meet",o.link_meet,"https://meet.google.com/…")+
+      inp("c3","reserva_dias","Días de reserva",diasDeReserva(o),"si no dice, vacío")+
+      inp("c12","ausentes","A quién se notifica (razón social de la que faltó; si son varias, separadas con ;)",(o.ausentes||[]).join("; "))+
+      inp("c5","numero","N° del acta, si ya está en GEDO",F.numero,"vacío = el agente la genera")+(hay.length>1?sel("c5","archivo","¿Cuál es el acta?",archivos,F.archivo):"")+
+      `</div><div class="apInfo" id="fisResumen"></div>`;
+    box.querySelectorAll("[data-fis]").forEach(e=>e.addEventListener("change", ()=>cambiarFisica(e.dataset.fis, e.value)));
+  }
+  const nueva=F.resultado==="NUEVA AUDIENCIA", falta=o.ausente||"";
+  const ver={ audiencia_fecha:nueva, audiencia_hora:nueva, modalidad:nueva, link_meet:nueva && o.modalidad==="virtual", reserva_dias:F.resultado==="RESERVA", ausentes:nueva && (falta==="EMPRESA"||falta==="AMBAS") };
+  Object.entries(ver).forEach(([k,si])=>{ const c=box.querySelector(`[data-caja="${k}"]`); if(c) c.style.display=si?"":"none"; });
+  [["expediente",o.expediente],["numero",F.numeroMal?null:F.numero]].forEach(([k,v])=>{ const e=$("fis_"+k); if(e && v!=null) e.value=v; });
+  const r=$("fisResumen"), acta=F.numero?`El acta ya está en GEDO (${escapeHtml(F.numero)}): se vincula y se agenda.`:"El agente genera el acta en GEDO (ACTFO), la vincula y la agenda.";
+  r.className="apInfo ok";
+  r.innerHTML=acta+" "+(nueva && falta ? `Se notifica la nueva fecha <b>solo a ${falta==="EMPRESA"?"la empresa, que faltó":falta==="SINDICATO"?"el sindicato, que faltó":"las dos partes, que faltaron"}</b>${F.tad?" (la empresa, por TAD)":""}.` : `<b>No se notifica a nadie</b>${F.resultado?nueva?": vinieron las dos partes.":": no hay nueva fecha.":"."}`)+
+    (nueva && falta && falta!=="SINDICATO" ? ` <a href="#" data-x="tad">${F.tad?"Notificarla por mail":"La empresa no tiene mail: notificarla por TAD"}</a> ·` : "")+` <a href="#" data-x="no">No es una audiencia física</a>`;
+  r.querySelectorAll("a").forEach(x=>x.onclick=e=>{ e.preventDefault(); if(AUTO.corriendo) return;
+    if(x.dataset.x==="tad"){ cambiarFisica("tad", F.tad?"":"si"); return; }
+    FIS_DICHO={de:estosPdf(), es:false}; Object.assign(o,o.ia); o.fisica=false; render(o); TOCADO=true; updateHistLast(o); });
+}
+
 function render(out){
+  prepararFisica(out);
   if(AUTO.corriendo && AUTO.caso!==claveCaso(out)) soltarCaso();      // es otro caso: el que está en marcha sigue arriba
-  ponerFechaActa(out);
-  LAST_OUT = out;
-  $("pillEsc").textContent = ESC_LABEL[out.escenario] || out.escenario || "Notificación";
+  if(!out.fisica) ponerFechaActa(out);
+  // «ACME S.A.. NOTIFICA» → un solo punto
+  (out.notificaciones||[]).forEach(n=>{ if(n.asunto) n.asunto=n.asunto.replace(/([A-Za-zÀ-ÿ])\.\.(?=\s|$)/g,"$1."); });
+  LAST_OUT = out; TOCADO=false;
+  const F=out.fisica||null, sinAviso=!!F && !out.notificaciones.length;      // audiencia física sin nadie a quien notificar
+  $("pillEsc").textContent = F ? "Audiencia física · "+(FIS_RES[F.resultado]||"a completar") : ESC_LABEL[out.escenario] || out.escenario || "Notificación";
+  pintarFisica(out);
   const det=[out.expediente, out.sindicato, out.empresa].filter(Boolean).join("  ·  ");
   $("detRes").textContent = det;
 
@@ -1309,22 +1664,25 @@ function render(out){
   const rw=$("refGedoWrap"); rw.innerHTML="";
   const _h=new Date(); const _fref=_h.getDate()+"-"+(_h.getMonth()+1)+"-"+String(_h.getFullYear()).slice(2);
   const _ref="NOTIF. FEHAC. "+(String(out.sigla||out.sindicato||"").trim())+" - "+(String(out.empresa||"").trim())+" "+_fref;
-  const _rl=document.createElement("label"); _rl.className="lab"; _rl.textContent="Referencia para GEDO"; rw.appendChild(_rl);
-  UI = { ref:null, interno:null, notifs:[] };
-  const _rb=outBox(_ref, 1, "Referencia GEDO"); rw.appendChild(_rb); UI.ref=_rb.querySelector("textarea");
+  UI = { ref:null, refActa:null, interno:null, notifs:[] };
+  const _caja=(titulo,valor,nombre)=>{ const l=document.createElement("label"); l.className="lab"; l.textContent=titulo; const b=outBox(valor,1,nombre); rw.append(l,b); return b.querySelector("textarea"); };
+  if(F && !F.numero) UI.refActa=_caja("Referencia del acta en GEDO (ACTFO)", F.referencia, "Referencia del acta");
+  if(!sinAviso) UI.ref=_caja(F?"Referencia de la notificación en GEDO":"Referencia para GEDO", _ref, "Referencia GEDO");
 
   let notifs = Array.isArray(out.notificaciones) && out.notificaciones.length ? out.notificaciones : null;
-  if(!notifs){ // compatibilidad con respuestas en formato viejo
+  if(sinAviso) notifs=[];
+  else if(!notifs){ // compatibilidad con respuestas en formato viejo
     notifs=[{ via:"Email", para:"", destinatarios:out.destinatarios||[], asunto:out.asunto||"", cuerpo:out.cuerpo||"" }];
   }
   const cont=$("notifList"); cont.innerHTML="";
   const multi = notifs.length>1;
   notifs.forEach((n,i)=> cont.appendChild(buildNotifBlock(n,i,multi,out.expediente)));
+  if(sinAviso) cont.innerHTML=`<div class="sinMail">📭 <b>No hay que notificar a nadie.</b> ${F.numero?"El agente vincula el acta en el expediente, hace el pase y lo agenda.":"El agente genera el acta en GEDO, la vincula en el expediente, hace el pase y lo agenda."}</div>`;
 
   // texto interno (va al Word de seguimiento)
   const iw=$("internoWrap"); iw.innerHTML="";
   // lo que ordena el acta sale del PDF (la IA a veces pone «RESERVA» cuando el acta dice guarda temporal)
-  { const r=resultadoDeActa(); if(r && (out.resultado_acta || /reserva|cierre/i.test(String(out.escenario||"")))) out.resultado_acta=r; }
+  { const r=F?"":resultadoDeActa(); if(r && (out.resultado_acta || /reserva|cierre/i.test(String(out.escenario||"")))) out.resultado_acta=r; }
   out.texto_interno=ajustarInterno(out);
   const ti=(out.texto_interno||"").trim();
   if(ti){
@@ -1342,7 +1700,7 @@ function render(out){
   if(SCROLL_NEXT){ $("cardOut").scrollIntoView({behavior:"smooth", block:"start"}); SCROLL_NEXT=false; }
   // los controles no pueden impedir que aparezca el panel automático
   try{ UI.notifs.forEach(u=>{ if(!u.esTAD) derivarAdjuntos(u); }); }catch(e){ console.error("adjuntos", e); }
-  try{ revalidar(); }catch(e){ console.error("controles", e); }
+  try{ pintarLectura(); }catch(e){ console.error("controles", e); }
   renderAuto();
 }
 
@@ -1519,7 +1877,7 @@ function sesionVencida(){
 const AUTO = { corriendo:false, cfg:null, ses:{}, tid:null, caso:"" };
 const CURSO = new Map();                 // id → último estado de los trabajos que no son del caso en pantalla
 const FINAL = ["ok","con_errores","error","cancelado"];
-const claveCaso = o => { o=o||LAST_OUT||{}; return [o.expediente, o.documento_notificado || ((o.notificaciones||[])[0]||{}).asunto].join("|"); };
+const claveCaso = o => { o=o||LAST_OUT||{}; return [o.expediente, (o.fisica && o.fisica.archivo) || o.documento_notificado || ((o.notificaciones||[])[0]||{}).asunto].join("|"); };
 // El trabajo en marcha deja de ser «el del caso en pantalla» (empezaste otro): pasa a la tarjeta de arriba.
 function soltarCaso(){ AUTO.corriendo=false; AUTO.tid=null; AUTO.caso=""; }
 let AGENTE_INI = false;
@@ -1640,6 +1998,8 @@ function pintarSesiones(){
   const pb=$("pruebaBox"); if(pb) pb.innerHTML = cfg.modo_prueba ? '<div class="prueba">🧪 <b>MODO PRUEBA</b>: los mails van solo a <b>'+escapeHtml(cfg.correo_prueba||"(sin correo de prueba)")+'</b> y GEDO no se firma.</div>' : "";
 }
 
+// El botón grande dice lo que va a hacer (en una audiencia física puede no haber a quién notificar)
+const textoBoton=()=> LAST_OUT && LAST_OUT.fisica && !UI.notifs.length ? (LAST_OUT.fisica.numero ? "🚀 Vincular el acta y agendar" : "🚀 Generar el acta, vincular y agendar") : "🚀 Notificar automáticamente";
 function renderAuto(){
   if(MODO==="ap"){ apRenderAuto(); return; }
   const box=$("autoBox"); if(!box) return;
@@ -1648,26 +2008,29 @@ function renderAuto(){
   const dibujado=box.dataset.con==="true" && box.innerHTML.trim(); box.dataset.con=String(AGENTE.on);
   if(!AGENTE.on){ renderConectar(box); return; }
   if(AUTO.corriendo && dibujado) return;  // no pisar el progreso de un envío en curso
-  const hayMail=UI.notifs.some(u=>!u.esTAD), hayTad=UI.notifs.some(u=>u.esTAD);
+  const hayMail=UI.notifs.some(u=>!u.esTAD), hayTad=UI.notifs.some(u=>u.esTAD), F=LAST_OUT.fisica||null, sinAviso=!!F && !UI.notifs.length;
   box.innerHTML=`
-    <h3>🤖 Notificar automáticamente</h3>
+    <h3>${sinAviso?"🤖 Cargar el acta automáticamente":"🤖 Notificar automáticamente"}</h3>
     <div class="sesion" id="sesBox"></div>
     ${AGENTE.remoto?`<div class="remota"><button class="btn sec sm" id="btnVista">🖥️ Ventana remota</button><span class="muted">☁️ Agente en la nube · para entrar a Outlook, GEDO o Google usá la ventana remota · <a href="#" id="lnkDesc">🔒 cerrar sesión</a></span></div>`:""}
     <div id="reBox"></div>
     <div id="mailsBox"></div>
+    ${F&&!F.numero?`<label class="chk"><input type="checkbox" checked disabled> GEDO: generar el acta escaneada (ACTFO) y firmarla</label>`:""}
+    <div${hayMail?"":' style="display:none"'}>
     <label class="chk"><input type="checkbox" id="pMail" ${hayMail?"checked":"disabled"}> Enviar el mail desde Outlook web</label>
     <label class="chk"><input type="checkbox" id="pPdf" checked> Guardar el PDF del mail enviado</label>
     <label class="chk"><input type="checkbox" id="pGedo" checked> GEDO: Notificación fehaciente (firmar y descargar)</label>
+    </div>
     ${hayTad?`<label class="chk"><input type="checkbox" id="pTad" checked> 🏛️ TAD: notificar a la empresa por CUIT (Notificaciones electrónicas) y descargar la notificación</label>`:""}
-    <label class="chk"><input type="checkbox" id="pVinc" checked> Expediente: vincular y hacer el pase</label>
+    <label class="chk"><input type="checkbox" id="pVinc" checked> Expediente: vincular${F?" el acta":""} y hacer el pase</label>
     <label class="chk"><input type="checkbox" id="pImp"> Imprimir el documento final</label>
     <label class="chk" id="lExcel"><input type="checkbox" id="pExcel" checked> Agendar en la planilla (COLECTIVAS)</label>
     <label class="chk" id="lWord"><input type="checkbox" id="pWord" checked> Agendar en el Word de seguimiento</label>
     <div id="pruebaBox"></div>
-    <button class="btn go" id="btnAuto">🚀 Notificar automáticamente</button>
+    <button class="btn go" id="btnAuto">${textoBoton()}</button>
     <div class="pasos" id="pasosBox"></div>`;
   const encadenar=()=>{ const m=$("pMail").checked, p=m&&$("pPdf").checked, g=p&&$("pGedo").checked, tad=!!($("pTad")&&$("pTad").checked);
-    $("pPdf").disabled=!m; $("pGedo").disabled=!p; $("pVinc").disabled=!(g||tad); revalidar(); };
+    $("pPdf").disabled=!m; $("pGedo").disabled=!p; $("pVinc").disabled=!(g||tad||F); revalidar(); };
   $("pMail").onchange=encadenar; $("pPdf").onchange=encadenar; $("pGedo").onchange=encadenar; if($("pTad")) $("pTad").onchange=encadenar;
   encadenar();
   if(AUTO.cfg && AUTO.cfg.vincular===false) $("pVinc").checked=false;
@@ -1696,6 +2059,8 @@ async function armarTrabajo(){
     audiencia_fecha:o.audiencia_fecha||"", audiencia_hora:o.audiencia_hora||"", modalidad:o.modalidad||"", link_meet:o.link_meet||"",
     audiencia_anterior_fecha:o.audiencia_anterior_fecha||"", audiencia_anterior_hora:o.audiencia_anterior_hora||"",
     fecha_presentacion:o.fecha_presentacion||"", motivo:o.motivo||"", resultado_acta:o.resultado_acta||"", notas:o.notas||"" };
+  const F=o.fisica||null, fa=F && fechaFisica(o);
+  if(F && !UI.notifs.length && fa) caso.fecha_notificacion=fechaDMA(fa,true);      // vinieron las dos: quedaron notificadas en la audiencia
   const notificaciones=UI.notifs.map(u=> u.esTAD
     ? (b=>({ via:"TAD", para:b.empresa||u.n.para||"", cuit:b.cuit||u.n.cuit||"", documentos_a_vincular:b.documentos||u.n.documentos_a_vincular||"",
              referencia:b.expediente||o.expediente||"", mensaje:b.mensaje, cuerpo:u.tad.value }))(leerBloqueTad(u.tad.value))
@@ -1705,6 +2070,7 @@ async function armarTrabajo(){
   for(const f of FILES){ archivos.push({ nombre:f.name, base64:await fileToBase64(f), adjunto:usados.has(f.name) }); }
   const ck=id=>{ const e=$(id); return !!(e && e.checked && !e.disabled); };
   return { caso, notificaciones, archivos,
+    ...(F ? { acta_fisica:{ archivo:F.archivo, referencia:(UI.refActa?UI.refActa.value:F.referencia||"").replace(/\s+/g," ").trim() } } : {}),
     pasos:{ mail:ck("pMail"), pdf_mail:ck("pPdf"), gedo:ck("pGedo"), tad:ck("pTad"), vincular:ck("pVinc"), imprimir:ck("pImp"), agenda_excel:ck("pExcel"), agenda_word:ck("pWord") } };
 }
 
@@ -1712,7 +2078,7 @@ async function armarTrabajo(){
 function pintarRe(){
   const box=$("reBox"); if(!box) return;
   const o=LAST_OUT||{};
-  if(!o.expediente){ box.innerHTML=""; return; }
+  if(!o.expediente || (o.fisica && !UI.notifs.length)){ box.innerHTML=""; box.className=""; return; }
   const falta=reFaltantes();
   const hayRe=FILES.some(f=>/^RE-/.test(FILE_NUM[f.name]||numDeNombre(f.name)||""));
   if(falta.length){
@@ -1723,7 +2089,7 @@ function pintarRe(){
     $("btnTraerRe").onclick=()=>traerRe(falta);
   }else if(!hayRe){
     box.className="reBox suave";
-    box.innerHTML=`¿Falta la presentación de la parte? <a href="#" id="lnkTraerRe">📥 Buscar el último RE del expediente</a>`;
+    box.innerHTML=`${o.fisica?"¿Te falta el email o el CUIT?":"¿Falta la presentación de la parte?"} <a href="#" id="lnkTraerRe">📥 Buscar el último RE del expediente</a>`;
     $("lnkTraerRe").onclick=e=>{ e.preventDefault(); traerRe([]); };
   }else{ box.innerHTML=""; box.className=""; }
 }
@@ -1777,7 +2143,7 @@ function pintarMails(){
   const o=LAST_OUT||{}, ex=o.expediente||"";
   const u=_destinoMail();
   const falta=UI.notifs.some(x=>!x.esTAD && /FALTA/i.test(x.dest.value));
-  const ausente=o.escenario==="nueva_audiencia_acta";
+  const ausente=o.escenario==="nueva_audiencia_acta", F=o.fisica||null;
   if(!ex || !u || !(falta || ausente || MAILS_EX[ex])){ box.innerHTML=""; box.className=""; return; }
   const r=MAILS_EX[ex];
   if(MAILS_HAY.has(ex)){
@@ -1788,7 +2154,7 @@ function pintarMails(){
   }
   if(!r){
     box.className="reBox suave";
-    box.innerHTML=`${ausente?"Una parte no compareció: va un solo mail a las dos. ":""}${falta?"Falta un email. ":""}<a href="#" id="lnkMails">🔎 Buscar en Outlook los mails anteriores de este expediente</a>`;
+    box.innerHTML=`${F?"Se notifica solo a la parte que faltó. ":ausente?"Una parte no compareció: va un solo mail a las dos. ":""}${falta?"Falta un email. ":""}<a href="#" id="lnkMails">🔎 Buscar en Outlook los mails anteriores de este expediente</a>`;
     $("lnkMails").onclick=e=>{ e.preventDefault(); buscarMails(); };
     // solo: parte ausente con el email faltante → se busca sin que lo pidas (una vez por expediente)
     if(ausente && falta && AGENTE.on && !MAILS_AUTO.has(ex)){ MAILS_AUTO.add(ex); setTimeout(buscarMails, 400); }
@@ -1799,11 +2165,13 @@ function pintarMails(){
   const sinDir=[...new Set((r.mails||[]).flatMap(m=>(m.para||[]).filter(p=>!/@/.test(p))))];
   box.className="reBox";
   if(!(r.mails||[]).length){ box.innerHTML="📭 No encontré mails anteriores de este expediente en Outlook (enviados de relaciones.laborales@). Si la empresa no tiene email, notificala por TAD."; return; }
+  // en la audiencia física, los de la parte que SÍ vino no se tildan
+  const vino=new Set(!F ? [] : o.ausente==="EMPRESA" ? [...parseEmails((o.emails_sindicato||[]).join(";")), ...parseEmails((AP.libreta[apClave(o.sigla)]||{}).correo)] : o.ausente==="SINDICATO" ? parseEmails((o.emails_empresa||[]).join(";")) : []);
   box.innerHTML=`📬 Mails anteriores de este expediente en Outlook:`+
     `<div style="margin:5px 0 4px;font-size:12.5px;line-height:1.5">${(r.mails||[]).slice(0,6).map(m=>"· "+escapeHtml((m.para||[]).join("; "))+" — <span class='muted'>"+escapeHtml(((m.cuando?m.cuando+" · ":"")+(m.asunto||"")).replace(/\s+/g," ").slice(0,110))+"</span>").join("<br>")}</div>`+
     (nuevos.length
-      ? `<div style="display:flex;flex-direction:column;gap:3px;margin:4px 0">${nuevos.map((e,i)=>`<label class="chk" style="margin:0"><input type="checkbox" data-mail="${escapeHtml(e)}" checked> ${escapeHtml(e)}</label>`).join("")}</div>
-         <button class="btn sm" id="btnAgregarMails">➕ Agregar a los destinatarios (un solo mail a ambas partes)</button>`
+      ? `<div style="display:flex;flex-direction:column;gap:3px;margin:4px 0">${nuevos.map((e,i)=>`<label class="chk" style="margin:0"><input type="checkbox" data-mail="${escapeHtml(e)}"${vino.has(e)?"":" checked"}> ${escapeHtml(e)}${vino.has(e)?' <span class="muted">(de la parte que sí vino)</span>':""}</label>`).join("")}</div>
+         ${F?`<div class="muted" style="font-size:12.5px">Dejá tildados solo los de la parte que faltó.</div>`:""}<button class="btn sm" id="btnAgregarMails">➕ Agregar a los destinatarios${F?"":" (un solo mail a ambas partes)"}</button>`
       : `<div class="muted" style="font-size:12.5px">Ya están todos en los destinatarios ✓</div>`)+
     (sinDir.length?`<div class="muted" style="font-size:12px;margin-top:4px">También figuran sin dirección a la vista: ${escapeHtml(sinDir.join(", "))} (si hace falta, agregala a mano).</div>`:"");
   const b=$("btnAgregarMails");
@@ -1849,7 +2217,9 @@ async function lanzarAuto(){
   // Ya no se frena por falta de sesión: cada paso del agente espera con ✋ a que inicies sesión y la
   // Ventana remota se abre sola con el login (antes cada 🚀 abría otra pestaña de login y no seguía).
   const faltaOutlook = !AUTO.ses.outlook && $("pMail").checked;
-  const faltaGedo = !AUTO.ses.gedo && $("pGedo").checked && !$("pGedo").disabled;
+  const F=LAST_OUT.fisica||null, acta=F && !F.numero, sinAviso=F && !UI.notifs.length;
+  if(F && !(parseFloat(AUTO.version)>=2.3)){ toast("El agente todavía no tiene esta función: hay que actualizarlo","err"); return; }
+  const faltaGedo = !AUTO.ses.gedo && (acta || ($("pGedo").checked && !$("pGedo").disabled));
   const faltan=[faltaOutlook&&"Outlook", faltaGedo&&"SADE/GEDO"].filter(Boolean);
   const cfg=AUTO.cfg||{};
   const mails=UI.notifs.filter(u=>!u.esTAD);
@@ -1858,13 +2228,14 @@ async function lanzarAuto(){
   const tadsTxt=($("pTad")&&$("pTad").checked) ? UI.notifs.filter(u=>u.esTAD).map(u=>{ const b=leerBloqueTad(u.tad.value);
     return "• TAD a CUIT "+b.cuit+" ("+(b.empresa||u.n.para||"empresa")+")\n  Documentos: "+b.documentos; }).join("\n\n") : "";
   const avisos=v.filter(x=>x.nivel==="aviso").map(x=>"⚠️ "+x.msg).join("\n");
+  const actaTxt = acta ? `• GEDO: generar y FIRMAR el acta (ACTFO)\n  «${UI.refActa.value.trim()}»\n  Archivo: ${F.archivo}` : sinAviso ? `• El acta ya está en GEDO: ${F.numero}` : "";
   const pase = ($("pVinc").checked && !$("pVinc").disabled && !cfg.modo_prueba)
     ? "\n\nDespués: vincular en "+((LAST_OUT&&LAST_OUT.expediente)||"el expediente")+" y hacer el pase a "+(cfg.pase_reparticion||"DGRDT")+" / "+(cfg.pase_sector||"COLECTIVA")+"." : "";
   const otros=[...CURSO.values()].filter(t=>!FINAL.includes(t.estado)).length;
   const turno = (otros ? `\n\n⏳ El agente está con otro trabajo: este queda en la cola y empieza apenas termine.` : "")+
     ((AUTO.ses||{}).sadeCaido && !cfg.modo_prueba ? `\n\n⛔ Ahora está caído ${AUTO.ses.sadeCaido}. El agente prueba hasta ${cfg.descartar_min||10} minutos y, si no vuelve, descarta el trabajo sin enviar nada (también te ofrece mandar solo el mail).` : "");
   const login = faltan.length ? "\n\n🔐 Todavía no iniciaste sesión en "+faltan.join(" y ")+": el agente te lo va a pedir cuando llegue a ese paso (se abre sola la Ventana remota)." : "";
-  if(!confirm((cfg.modo_prueba?"🧪 MODO PRUEBA\n\n":"")+"Se va a ENVIAR:\n\n"+[resumen,tadsTxt].filter(Boolean).join("\n\n")+pase+(avisos?"\n\nAvisos:\n"+avisos:"")+turno+login+"\n\n¿Confirmás?")) return;
+  if(!confirm((cfg.modo_prueba?"🧪 MODO PRUEBA\n\n":"")+(F?"Audiencia física. Se va a hacer:":"Se va a ENVIAR:")+"\n\n"+[actaTxt,resumen,tadsTxt].filter(Boolean).join("\n\n")+(sinAviso?"\n\n📭 No se notifica a nadie.":"")+pase+(avisos?"\n\nAvisos:\n"+avisos:"")+turno+login+"\n\n¿Confirmás?")) return;
   const quien=claveCaso();
   AUTO.corriendo=true; AUTO.caso=quien; revalidar();
   $("btnAuto").textContent="⏳ Trabajando…";
@@ -1873,11 +2244,11 @@ async function lanzarAuto(){
     const r=await api("/api/trabajos",{method:"POST", body:JSON.stringify(payload)});
     if(AUTO.caso===quien) AUTO.tid=r.id;
     if(r.repetido) toast("Ese caso ya se está haciendo: te muestro cómo va","ok");
-    await seguirTrabajo(r.id);
+    await seguirTrabajo(r.id, { alPintar:t=>{ const n=(t.resultado||{}).acta; if(n && AUTO.caso===quien && claveCaso()===quien) anotarActa(n); } });
   }catch(e){
     toast("No se pudo iniciar: "+e.message,"err");
   }finally{
-    if(AUTO.caso===quien){ soltarCaso(); const b=$("btnAuto"); if(b) b.textContent="🚀 Notificar automáticamente"; revalidar(); }
+    if(AUTO.caso===quien){ soltarCaso(); const b=$("btnAuto"); if(b) b.textContent=textoBoton(); revalidar(); }
   }
 }
 // Al conectarte (o recargar la página): lo que el agente está haciendo, y lo que se descartó solo y todavía no viste.
@@ -1950,7 +2321,9 @@ const FIN_OK={ traer_re:"RE traído: revisalo antes de notificar.", buscar_mails
   datos_sindicato:"Datos del sindicato cargados.",
   abrir_expediente:(r,pasos)=>r.prueba?"Prueba completa: no se creó nada.":!r.ex?"¡Listo! La presentación ya está en GEDO."
     :"¡Listo! Expediente abierto"+(pasos.some(p=>["planilla","word"].includes(p.clave) && p.estado==="ok")?" y agendado.":".") };
-function textoFin(t){ const f=FIN_OK[t.tipo]; return (typeof f==="function"?f(t.resultado||{}, t.pasos||[]):f) || "¡Listo! Notificación completa."; }
+function textoFin(t){
+  if(t.tipo==="notificar" && (t.pasos||[]).length && !(t.pasos||[]).some(p=>/^(mail|tad)\d/.test(p.clave))) return "¡Listo! Acta vinculada y agendada.";
+  const f=FIN_OK[t.tipo]; return (typeof f==="function"?f(t.resultado||{}, t.pasos||[]):f) || "¡Listo! Notificación completa."; }
 function pintarPasos(t, caja){
   pintarPreguntaRemota(t);
   const box=$(caja||"pasosBox"); if(!box) return;
@@ -2556,7 +2929,9 @@ async function seguirTrabajo(id, opts){
 let MODO="notif";            // "notif" (notificar) | "ap" (abrir expediente)
 const AP={ files:[], txt:{}, hay:false, leido:{}, tocados:new Set(), libreta:{}, buscados:new Set(), buscando:"", sindAntes:"",
            ref:null, refAMano:false, texto:null, textoAMano:false, re:"", ex:"", tid:"", hid:"", estado:"",
-           corriendo:false, leyendo:false, lectura:0, cpAuto:"", dir:{emp:null, sind:null} };
+           corriendo:false, leyendo:false, lectura:0, cpAuto:"", dir:{emp:null, sind:null},
+           // denuncias de EMOVA: den (¿es una?), partes (los sindicatos), cola (las que esperan), correos (cuándo llegó el mail)
+           den:false, partes:new Set(), cola:[], emova:{}, correos:null, correoDe:null, correoDice:"", firmado:null, vinculado:false, denDudas:false, pidiendo:false, sinPdf:false, nuevos:[] };
 
 const AP_PROMPT = `Sos un asistente de la Dirección General de Relaciones del Trabajo (DGRDT) del Gobierno de la Ciudad de Buenos Aires. Recibís la PRESENTACIÓN de un sindicato (una nota, una denuncia, un pedido de audiencia o un acta acuerdo) en uno o varios PDF. Tu tarea: extraer los datos que se necesitan para ABRIR UN EXPEDIENTE.
 
@@ -2565,6 +2940,8 @@ Cada sindicato la escribe a su manera. Muchas son ESCANEOS o FOTOS, y pueden ven
 LAS PARTES
 - SINDICATO: el gremio que hace la presentación (el del membrete, el que firma). Suele presentarla su secretario, un delegado, un apoderado o un abogado.
 - EMPRESA: la empleadora a la que el sindicato denuncia o pide que se cite a audiencia (o la otra parte del acta acuerdo).
+
+DENUNCIA DE EMOVA: hay un caso al revés. Si la nota se titula "FORMULA DENUNCIA" (o "FORMULA AMPLIACIÓN DE DENUNCIA") y la firma el apoderado de la EMPRESA "EMOVA MOVILIDAD S.A." contra sindicatos del subte, poné denuncia_emova "SI", en denuncia_ref el texto exacto que sigue a "Ref.:", en denuncia_partes las siglas de los sindicatos que hicieron la medida (AGTSYP, UTA, ASSRA) separadas por comas, y completá fecha_presentacion y resumen; lo demás va vacío. En todos los demás casos (también si un SINDICATO presenta contra EMOVA) esos tres campos van "".
 
 REGLAS
 1. NO INVENTES NADA. Si un dato no está escrito en el documento, dejá "" (texto vacío). Nunca completes un CUIT, una dirección, un mail ni un código postal de memoria.
@@ -2592,7 +2969,7 @@ Devolvé SOLO el JSON pedido, con todos los campos.`;
 
 const AP_CAMPOS_IA=["empresa_nombre","empresa_cuit","empresa_calle","empresa_altura","empresa_piso","empresa_depto","empresa_cp","empresa_localidad",
   "empresa_email","empresa_telefono","otras_empresas","sindicato_nombre","sindicato_sigla","sindicato_cuit","sindicato_domicilio","sindicato_email",
-  "sindicato_telefono","fecha_presentacion","motivo","motivo_planilla","resumen","notas"];
+  "sindicato_telefono","fecha_presentacion","motivo","motivo_planilla","denuncia_emova","denuncia_ref","denuncia_partes","resumen","notas"];
 const AP_SCHEMA={ type:"OBJECT", properties:Object.fromEntries(AP_CAMPOS_IA.map(k=>[k,{type:"STRING"}])), required:AP_CAMPOS_IA, propertyOrdering:AP_CAMPOS_IA };
 
 // Los motivos del desplegable de la planilla (tienen que ser exactos)
@@ -2604,7 +2981,7 @@ function apMotivoPlanilla(v){ v=apMay(v); apCampo("motivo_planilla").value = AP_
 function ponerSubtitulo(){
   const s=document.querySelector("header.top .sub"); if(!s) return;
   s.textContent = MODO==="ap"
-    ? "Subí la presentación del sindicato → revisá los datos → el agente genera el RE, abre el expediente, lo vincula, hace el pase y lo agenda."
+    ? "Subí la presentación del sindicato (o la denuncia de EMOVA) → revisá los datos → el agente la sube a GEDO, abre el expediente, lo vincula, hace el pase y lo agenda."
     : AGENTE.on ? "Subí la PV y el RE → la IA arma la notificación → el agente la envía, la sube a GEDO y la agenda."
                 : "Subí la Providencia (PV) y la presentación (RE) — la IA arma la notificación lista para Outlook.";
 }
@@ -2644,10 +3021,12 @@ function apFecha(s){
 }
 function apReferencia(){
   const f=apFecha(apVal("fecha_presentacion"));
+  if(AP.den){ const q=apVal("motivo"); return !q || !f || /\d{1,2}\/\d{1,2}\/\d{2}$/.test(q) ? q : `${q} ${f.d}/${f.m}/${String(f.a).slice(2)}`; }
   return ("PRESENTACION "+apVal("sigla").toUpperCase()+(f?` ${f.d}/${f.m}/${String(f.a).slice(2)}`:"")).replace(/\s+/g," ").trim();
 }
 const exLargo=ex=>String(ex||"").replace(/^(EX-\d{4}-\d+)-GCABA-/,"$1- -GCABA-");   // como lo escribe SADE
 function apTexto(){
+  if(AP.den) return denTexto();
   const emp=apVal("empresa_nombre").toUpperCase(), sig=apVal("sigla").toUpperCase(), mot=apVal("motivo").toUpperCase();
   const final=(!mot || mot.includes("AUDIENCIA")) ? "PARA FIJAR AUDIENCIA" : mot;
   return `APERTURA ${AP.ex?exLargo(AP.ex):"EX-…"}. ${sig} - ${emp}${emp.endsWith(".")?"":"."} PTCION ${sig} ${AP.re||"RE-…"}. ${final}`;
@@ -2656,6 +3035,10 @@ function apTexto(){
 // pendiente («PARA FIJAR AUDIENCIA») en rojo. Es el mismo criterio con el que lo escribe el agente.
 function apFormato(s){
   s=String(s||"").replace(/\s+/g," ").trim();
+  if(AP.den){                                      // «APERTURA EX-… EMOVA - SINDICATOS» en negrita; lo demás, normal
+    const g="(?:AGTSYP|UTA|ASSRA|PREMETRO)\\b", n=((new RegExp(`^.*?\\b${g}(?:\\s*[-/]\\s*${g})*\\.?`,"i").exec(s)||/^(?:APERTURA\s+)?EX-(?:…|\d{4}-\d+[-\s]*GCABA-[A-Z0-9]+)\.?/i.exec(s)||[""])[0]).length, c=/\bPENDIENTE\b.*$/.exec(s);
+    return { negrita:s.slice(0,n), normal:s.slice(n,c?c.index:undefined), rojo:c?c[0]:"" };
+  }
   const emp=apVal("empresa_nombre"), p=/\s(?:PTCI[OÓ]N|PRESENTACI[OÓ]N)(?![A-ZÁÉÍÓÚÑ])/i.exec(s), i=emp?s.toUpperCase().indexOf(emp.toUpperCase()):-1;
   let fin;
   if(p) fin=p.index;
@@ -2670,6 +3053,207 @@ function apCopiarTexto(){
   copiarHtml(html, s).then(ok=>toast(ok?"Copiado ✓":"No se pudo copiar", ok?"ok":"err"));
 }
 
+/* ---------- Denuncias de EMOVA: presenta la empresa y los denunciados son los sindicatos del subte ----------
+   Las notas son todas iguales («FORMULA DENUNCIA», fecha, «Ref.:», el apoderado de EMOVA…): se leen en el momento, sin IA. */
+const DEN_SIND=[["AGTSYP",/\bA\.?\s?G\.?\s?T\.?\s?S\.?\s?Y\.?\s?P\b|ASOCIACI[OÓ]N\s+GREMIAL\s+DE\s+(?:LOS\s+)?TRABAJADORES\s+DEL?\s+SUBTE/i],
+                ["UTA",/\bU\.?\s?T\.?\s?A\b|UNI[OÓ]N\s+TRANVIARI/i],
+                ["ASSRA",/\bA\.?\s?S\.?\s?S\.?\s?R\.?\s?A\b|ASOCIACI[OÓ]N\s+DE\s+SUPERVISORES/i]];
+const DEN_MESES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const denMes=s=>{ const p=String(s||"").toLowerCase().slice(0,3); return DEN_MESES.findIndex(m=>m.startsWith(p==="set"?"sep":p))+1; };
+// Qué se denuncia, como va en la carátula: «Medida de fuerza en la Línea B de Subterráneos.» → «Medida de fuerza en la Línea B»
+function denRef(s){
+  s=String(s||"").replace(/\s+/g," ").replace(/\s+de\s+(?:los\s+)?Subterr[aá]neos\b/i,"").replace(/[\s.]+$/,"").trim();
+  return s.replace(/(\d{1,2})\s+de\s+([a-zé]{4,})(?:\s+del?)?\s+(\d{4})$/i, (x,d,m,a)=>denMes(m)?`${+d}/${denMes(m)}/${a.slice(2)}`:x);
+}
+// Lee una nota. Devuelve null si no es una denuncia de EMOVA (por ejemplo, una presentación de un sindicato contra EMOVA).
+function denLeer(texto, archivo){
+  const s=String(texto||"").replace(/\s+/g," ").trim();
+  if(!/\bF[OÓ]RMULA\s+(?:AMPLIACI[OÓ]N\s+(?:DE\s+)?)?DENUNCIA\b/i.test(s.slice(0,400)) || !/\bapoderad[oa]\b.{0,140}\bEMOVA\b/i.test(s)) return null;
+  const f=/Buenos\s+Aires\s*,?\s*(\d{1,2})\s*[°ºo]?\s+de\s+([a-z]+)\s+del?\s+(\d{4})/i.exec(s);
+  const r=/\bRef(?:erencia)?\s*\.?\s*:?\s*(.{4,220}?)[\s.]*(?=\bDe\s+(?:mi|nuestra)\s+(?:mayor\s+)?consideraci)/i.exec(s);
+  const cuerpo=s.slice(r?r.index+r[0].length:0);
+  const quienes=x=>DEN_SIND.filter(([,rx])=>rx.test(x)).map(([k])=>k);
+  // los que hicieron la medida; si la nota no lo dice con esas palabras, los que nombra; si no, los del nombre del archivo
+  const por=[...cuerpo.matchAll(/\b(?:promovid|implementad|llevad|convocad|dispuest|realizad|impulsad|efectuad|adoptad)[oa]s?(?:\s+a\s+cabo)?\s+por\s+(.{0,230})/gi)].map(m=>m[1]).join(" | ");
+  const ref=denRef(r&&r[1]), sind=[quienes(por), quienes(cuerpo), quienes(archivo||"")].find(x=>x.length)||[];
+  return { fecha:f&&denMes(f[2])?`${f[1].padStart(2,"0")}/${String(denMes(f[2])).padStart(2,"0")}/${f[3]}`:"", ref, sind, ampliacion:/AMPLIACI/i.test(s.slice(0,60)), premetro:/premetro/i.test(ref) };
+}
+
+/* Lo que cambia en la pantalla: las partes van al revés, los datos de EMOVA y de los sindicatos los trae el agente (son
+   siempre los mismos) y, si soltás varias juntas, se trabajan de a una: cada denuncia es un expediente. */
+const DEN_PARTES=["AGTSYP","UTA","ASSRA","PREMETRO"];
+const docAp=()=>AP.den?"IF":"RE";                // qué número da GEDO
+const denLista=()=>DEN_PARTES.filter(k=>AP.partes.has(k));
+const denSola=f=>f.name.replace(/\.pdf$/i,"");
+function denCorreo(s){                           // «14/12 19.17 hs» → «14/12, 19:17» ("" si no se entiende)
+  const m=/(\d{1,2})\s*[\/.-]\s*(\d{1,2})(?:\s*[\/.-]\s*\d{2,4})?\D{1,14}?(\d{1,2})\s*[:.]\s*(\d{2})(?!\d)/.exec(String(s||""));
+  return m && +m[1]<=31 && +m[2]<=12 && +m[3]<24 && +m[4]<60 ? `${+m[1]}/${+m[2]}, ${m[3].padStart(2,"0")}:${m[4]}` : "";
+}
+// «Denuncia Medida de fuerza en el Taller Urquiza de la Línea B» → «DENUNCIA MEDIDA DE FUERZA TALLER URQUIZA LINEA B»
+const denQue=s=>apMay(s).normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+EN\s+(?:LA|EL|LAS|LOS)\s+/g," ").replace(/\s+DE\s+LA\s+LINEA\b/g," LINEA")
+  .replace(/\bLINEA\s+PREMETRO\b/g,"PREMETRO").replace(/[.\s]+$/,"");
+function denTexto(){
+  const hecho=AP.vinculado || apPasosSel().vincular, cor=denCorreo(apVal("correo_cuando"));
+  return `APERTURA ${AP.ex?exLargo(AP.ex):"EX-…"} ${apMay(apVal("empresa_nombre"))||"EMOVA MOVILIDAD S.A."} - ${apVal("sigla")} ${denQue(apVal("motivo"))||"DENUNCIA MEDIDA DE FUERZA"}. `
+    +`SE GENERÓ ${AP.re||"IF-…"}.${hecho?" VINCULADO. REMITIDO A GT":""}${cor?` (Correo ${cor} Hs.)`:""}${hecho?"":" PENDIENTE VINCULAR Y REMITIR A GT"}`;
+}
+// Cuando ya se leyó el texto de todos los PDF: la primera denuncia se carga sola y las demás esperan.
+function denClasificar(){
+  if(AP.corriendo || AP.leyendo) return;
+  const es=f=>denLeer(AP.txt[f.name], f.name), dens=AP.files.filter(es); if(!dens.length) return;
+  const abierta=AP.hay && AP.files.length>dens.length && !AP.den;        // está cargada la presentación de un sindicato
+  let ya=AP.den && AP.hay ? AP.files[0] : null;
+  // (el formulario estaba sin PDF —del historial o a mano— y el que llega es de otra denuncia)
+  if(ya && AP.sinPdf){ const l=es(ya); if(l && (l.fecha!==apVal("fecha_presentacion") || !apVal("motivo").includes(l.ref))) ya=null; }
+  const una=abierta?null:(ya||dens[0]);
+  const cola=dens.filter(f=>f!==una), otros=abierta?[]:AP.files.filter(f=>f!==una && !dens.includes(f));
+  AP.cola.push(...cola.filter(f=>!AP.cola.some(x=>x.name===f.name && x.size===f.size)));
+  AP.files=abierta?AP.files.filter(f=>!dens.includes(f)):[una]; AP.sinPdf=false;
+  if(abierta) toast("Es una denuncia de EMOVA: queda en espera hasta que termines con esta presentación","ok");
+  else if(otros.length) toast(`No sumo ${otros.map(f=>"«"+denSola(f)+"»").join(", ")}: en GEDO va solo la denuncia`,"ok");
+  if(una && una!==ya) denMostrar(es(una)); else apPintarArchivos();
+}
+// Con una apertura en curso solo se aceptan denuncias: quedan esperando su turno.
+async function denAlaCola(pdfs){
+  let n=0;
+  for(const f of pdfs){
+    if(AP.cola.some(x=>x.name===f.name && x.size===f.size)) continue;
+    try{ if(denLeer(await textoPdf(f), f.name)){ AP.cola.push(f); n++; } }catch(e){}
+  }
+  if(n) apPintarArchivos();
+  toast(n?`${n===1?"La denuncia queda":n+" denuncias quedan"} en espera hasta que termine esta`:"Esperá a que termine la apertura en curso", n?"ok":"err");
+}
+// Abre el formulario con lo que dice la nota (d: lo que devuelve denLeer; {} para completarlo a mano)
+function denMostrar(d, leido){
+  apCero(leido); AP.den=true; AP.denDudas=AP.files.length>0 && !(d.sind && d.sind.length);
+  document.querySelectorAll("#apForm input[data-ap]").forEach(e=>{ e.value=""; });
+  apPoner({ fecha_presentacion:d.fecha||"", motivo:d.ref?"Denuncia "+d.ref:"" });
+  // «Premetro» va como parte solo cuando la medida es ahí y en ninguna línea más (así se viene anotando)
+  const sind=d.sind && d.sind.length ? d.sind : ["AGTSYP"];
+  AP.partes=new Set(sind.concat(d.premetro && sind.includes("AGTSYP") && !/\bl[ií]neas?\s+[A-H]\b/i.test(d.ref)?["PREMETRO"]:[]));
+  denPintarPartes(); apAbrirForm(AP.files[0]?denSola(AP.files[0]):""); apPintarArchivos(); denDatos(); denFirma(); denBuscarCorreo();
+  if(!leido) pintarLectura();                    // (que no quede a la vista el aviso de la anterior)
+}
+function denPintarPartes(){
+  const box=$("denPartes"); box.innerHTML="";
+  DEN_PARTES.forEach(k=>{
+    const b=document.createElement("button"), si=AP.partes.has(k); b.type="button"; b.className="op"+(si?" on":""); b.textContent=(si?"✓ ":"")+k; b.setAttribute("aria-pressed",String(si)); b.disabled=AP.corriendo;
+    b.onclick=()=>{ if(si) AP.partes.delete(k); else AP.partes.add(k); if(k==="PREMETRO" && !si) AP.partes.add("AGTSYP"); AP.denDudas=false; denPintarPartes(); apActualizarTextos(); apRevalidar(); };
+    box.appendChild(b);
+  });
+  const l=denLista(), sel=apCampo("denunciado"), gremios=l.filter(k=>k!=="PREMETRO");
+  apCampo("sigla").value=l.join(" - ");
+  // SADE acepta un solo denunciado: si están los dos, va UTA (como en los expedientes anteriores)
+  const antes=sel.value; sel.innerHTML=(gremios.length?gremios:["AGTSYP"]).map(k=>`<option>${k}</option>`).join("");
+  sel.value=AP.tocados.has("denunciado") && gremios.includes(antes)?antes:gremios.includes("UTA")?"UTA":gremios[0]||"AGTSYP";
+  $("denUno").style.display=gremios.length>1?"":"none";
+  if(sel.value!==antes) denDatos(true);
+}
+// Los datos que no cambian: los de EMOVA y los del sindicato denunciado. Lo que hayas corregido a mano no se pisa.
+const DEN_EMP={ empresa_nombre:"nombre", empresa_cuit:"cuit", empresa_calle:"calle", empresa_altura:"altura", empresa_piso:"piso", empresa_depto:"depto", empresa_cp:"cp", empresa_email:"correo" };
+const DEN_SI={ sindicato_nombre:"nombre", sindicato_cuit:"cuit", sindicato_domicilio:"domicilio" };
+async function denTraer(){ if(AGENTE.on) try{ AP.emova=await api("/api/emova"); }catch(e){} }
+function denDatos(otroSindicato){
+  if(!AP.den) return;
+  const e=(AP.emova||{}).empresa||{}, s=((AP.emova||{}).sindicatos||{})[apVal("denunciado")]||{};
+  const poner=(mapa, de, pisar)=>Object.entries(mapa).forEach(([campo,k])=>{ if(pisar) AP.tocados.delete(campo); if(!AP.tocados.has(campo) && (pisar || de[k])) apCampo(campo).value=k==="cuit"?cuitLindo(de[k]):de[k]||""; });
+  poner(DEN_EMP, e); poner(DEN_SI, s, otroSindicato);
+  denResumen();
+  if(!e.cuit && AGENTE.on && !AP.pidiendo){ AP.pidiendo=true; denTraer().then(()=>{ AP.pidiendo=false; if((AP.emova.empresa||{}).cuit) denDatos(); apRevalidar(); }); }
+}
+function denResumen(){       // en vez de todos los campos, un renglón con los datos (✏️ los abre)
+  if(!AP.den) return;
+  const r=(id, partes)=>{ $(id).textContent=partes.filter(Boolean).join(" · ")||"Sin datos todavía"; };
+  r("denEmp", [apVal("empresa_nombre"), apVal("empresa_cuit") && "CUIT "+apVal("empresa_cuit"), (apVal("empresa_calle")+" "+apVal("empresa_altura")).trim(), apVal("empresa_cp") && "CP "+apVal("empresa_cp"), apVal("empresa_email")]);
+  r("denSin", [apVal("sindicato_nombre"), apVal("sindicato_cuit") && "CUIT "+apVal("sindicato_cuit"), apVal("sindicato_domicilio")]);
+}
+async function denFirma(){   // ¿ya pasó por GEDO? (el PDF que baja de ahí viene firmado)
+  const f=AP.files[0]; AP.firmado=null; if(!f) return;
+  try{ const x=await firmaPdf(f); if(AP.files[0]===f){ AP.firmado=x; apRevalidar(); } }catch(e){}
+}
+// Cuándo llegó el mail: va en el renglón del Word. Se busca solo, por el nombre del PDF; si no aparece, no frena nada.
+async function denBuscarCorreo(){
+  const f=AP.files[0];
+  if(!AP.den || !f || !AGENTE.on || !(parseFloat(AUTO.version)>=2.3) || AP.correoDe===f || (AP.re && AP.ex)) return;
+  AP.correoDe=f; AP.correos=null; AP.correoDice=""; denPintarCorreo();
+  let res=[], mal=true;
+  try{
+    const r=await api("/api/trabajos",{method:"POST", body:JSON.stringify({tipo:"hora_mail", archivo:f.name})});
+    const t=await seguirTrabajo(r.id,{aparte:true, alPintar:t=>{
+      const p=(t.pasos||[]).find(x=>x.estado==="esperando"), dice=p?"✋ "+p.detalle:t.estado==="en_cola"?"⏳ Enseguida busco en Outlook cuándo llegó: el agente está en medio de otro paso.":"";
+      if(AP.correoDe===f && dice!==AP.correoDice){ AP.correoDice=dice; denPintarCorreo(); }
+    }});
+    mal=t.estado!=="ok"; res=(t.resultado||{}).correos||[];
+  }catch(e){}
+  if(AP.correoDe!==f) return;                    // mientras tanto pasaste a otra
+  AP.correos=res; AP.correoMal=mal;
+  const libres=res.filter(c=>!c.ya), una=res.length===1?res[0]:libres.length===1?libres[0]:null;
+  if(una && !apVal("correo_cuando") && !AP.tid) apCampo("correo_cuando").value=una.cuando;
+  denPintarCorreo(); apActualizarTextos(); apRevalidar();
+}
+function denPintarCorreo(){
+  const c=AP.correos, hay=apVal("correo_cuando"), yaEsta=x=>`<br>⚠️ La del ${escapeHtml(x.cuando)} ya figura en el Word.`;
+  if(!AP.correoDe){ apInfo("denMail","",""); return; }
+  if(!c){ apInfo("denMail",AP.correoDice.startsWith("✋")?"ojo":"",escapeHtml(AP.correoDice||"⏳ Busco en Outlook cuándo llegó…")); return; }
+  if(!c.length){ apInfo("denMail",hay?"":"ojo", hay?"":AP.correoMal?"No pude buscar el mail en Outlook: escribí el día y la hora.":"No encontré el mail con ese PDF: escribí el día y la hora."); return; }
+  const avisos=c.filter(x=>x.ya).map(yaEsta).join("");
+  apInfo("denMail", avisos||(!hay && c.length>1)?"ojo":"ok", (c.length===1?"✉️ Mail encontrado.":`✉️ Hay ${c.length} mails con un PDF que se llama igual: elegí cuál es. `)+avisos);
+  if(c.length>1) c.forEach(x=>{ const b=document.createElement("button"); b.type="button"; b.className="op"+(x.cuando===hay?" on":""); b.textContent=x.cuando; b.disabled=AP.corriendo;
+    b.onclick=()=>{ apCampo("correo_cuando").value=x.cuando; denPintarCorreo(); apActualizarTextos(); apRevalidar(); }; $("denMail").appendChild(b); });
+}
+// La siguiente de las que soltaste juntas
+function denSiguiente(){
+  if(AP.corriendo){ toast("Esperá a que termine la apertura en curso","err"); return; }
+  const f=AP.cola.shift(); if(!f) return;
+  apLimpiar(); apAgregar([f]);
+}
+$("apSig").onclick=denSiguiente;
+function denPintarCola(){
+  const n=AP.cola.length, b=$("apSig"); b.style.display=n?"":"none"; b.disabled=AP.corriendo; b.textContent=`➡️ Siguiente denuncia (queda${n===1?"":"n"} ${n})`; b.classList.toggle("sec", AP.estado!=="ok");
+}
+// Quién presenta: un sindicato o EMOVA (se elige solo; con estos botones se cambia a mano)
+function apPintarTipo(){
+  const d=AP.den, f=$("apForm"); f.classList.toggle("den",d);
+  [["apTipoSind",!d],["apTipoDen",d]].forEach(([id,on])=>{ $(id).classList.toggle("on",on); $(id).setAttribute("aria-pressed",String(on)); });
+  const tx={ apEmpRol:["la denunciada","solicitante y denunciante"], apSindTit:["Sindicato","Sindicatos denunciados"], apSindRol:["solicitante y denunciante",""], apPresTit:["Presentación","Denuncia"],
+    apMotLab:["Motivo en la carátula","Qué se denuncia (motivo en la carátula)"], apMailLab:["Mail (no va en SADE: te queda a mano para notificar)","Correo (va en los Datos de Control)"], apVinLab:["",""] };
+  Object.entries(tx).forEach(([id,[a,b]])=>{ if($(id)) $(id).textContent=d?b:a; });
+  if(d) f.insertBefore($("apSecPres"), $("apSecEmp")); else f.appendChild($("apSecPres"));
+  if(d) f.appendChild($("apSecEmp")); else f.insertBefore($("apSecEmp"), $("apSecSind"));
+  $("apSecEmp").classList.toggle("plegada",d); $("apSecSind").classList.toggle("plegada",d);
+  $("apLeer").parentElement.style.display=d && AP.files.some(x=>denLeer(AP.txt[x.name],x.name))?"none":"";
+}
+["apSecEmp","apSecSind"].forEach(id=>{ $(id).querySelector(".denVer").onclick=()=>$(id).classList.remove("plegada"); });
+$("apTipoDen").onclick=()=>{ if(AP.den || AP.corriendo) return; const f=AP.files[0], d=f && denLeer(AP.txt[f.name],f.name); denMostrar(d||{ fecha:apVal("fecha_presentacion") }, AP.leido); };
+$("apTipoSind").onclick=()=>{ if(!AP.den || AP.corriendo) return; const l=AP.leido; AP.den=false; apMostrar(/^s/i.test(l.denuncia_emova||"")?{...l, denuncia_emova:""}:l); };
+function denValidar(d, p, add){
+  if(AGENTE.on && AUTO.version && !(parseFloat(AUTO.version)>=2.3)) add("error","El agente todavía no sabe abrir denuncias de EMOVA: hay que actualizarlo.");
+  if(p.gedo && !AP.files.length) add("error","Falta el PDF de la denuncia: subilo, o destildá GEDO y escribí el IF si ya la subiste.");
+  if(p.gedo && AP.firmado) add("aviso","Ese PDF ya está firmado en GEDO: si la denuncia ya se subió, destildá GEDO y escribí el IF (si no, se sube dos veces).");
+  if(p.gedo||p.caratular){
+    if(!denLista().length) add("error","Elegí el sindicato denunciado.");
+    else if(AP.denDudas) add("aviso","La nota no dice qué sindicato hizo la medida: puse AGTSYP, como en las anteriores. Confirmalo.");
+    if(!d.motivo) add("error","Falta qué se denuncia (la referencia de la nota).","motivo");
+    const f=apFecha(d.fecha_presentacion);
+    if(!f) add("error", d.fecha_presentacion?"La fecha de la nota no es válida (dd/mm/aaaa).":"Falta la fecha de la nota.","fecha_presentacion");
+    else{ const dias=(Date.now()-new Date(f.a,f.m-1,f.d))/864e5; if(dias<-1 || dias>45) add("aviso",`La fecha de la nota (${d.fecha_presentacion}) ${dias<0?"todavía no llegó":"es de hace más de un mes"}: confirmala.`,"fecha_presentacion"); }
+  }
+  if(p.gedo && !d.referencia) add("error","Falta la referencia para GEDO.");
+  if(p.caratular && !AGENTE.on) add("aviso","Los datos de EMOVA y del sindicato están en el agente: se completan solos cuando te conectes.");
+  else if(p.caratular){
+    const mal=[["empresa_nombre","el nombre de EMOVA",!d.empresa_nombre],["empresa_cuit","el CUIT de EMOVA",!cuitOk(d.empresa_cuit)],["empresa_calle","la calle de EMOVA",!d.empresa_calle],["empresa_altura","la altura de EMOVA",!/^\d+$/.test(d.empresa_altura)],
+      ["empresa_email","el correo de EMOVA",!parseEmails(d.empresa_email).length],["sindicato_nombre","el nombre del sindicato",!d.sindicato_nombre],["sindicato_cuit","el CUIT del sindicato",!cuitOk(d.sindicato_cuit)],
+      ["sindicato_domicilio","el domicilio del sindicato (calle y altura)",!/\S\s+\d+$/.test(d.sindicato_domicilio)]].filter(x=>x[2]);
+    if(mal.length && !AP.pidiendo) add("error","Falta o no es válido: "+mal.map(x=>x[1]).join(", ")+" (queda guardado para las próximas).",...mal.map(x=>x[0]));
+    if(mal.some(x=>/^empresa/.test(x[0])) && !AP.pidiendo) $("apSecEmp").classList.remove("plegada");
+    if(mal.some(x=>/^sindicato/.test(x[0])) && !AP.pidiendo) $("apSecSind").classList.remove("plegada");
+  }
+  const cor=apVal("correo_cuando"), ya=(AP.correos||[]).find(x=>x.ya && (!cor || x.cuando===denCorreo(cor)));
+  if(cor && !denCorreo(cor)) add("error","No entiendo el día y la hora del mail: escribilo así, 14/12, 19:17 (o dejalo vacío).","correo_cuando");
+  else if(!cor && p.word) add("aviso", AP.correoDe && !AP.correos ? "Todavía estoy buscando cuándo llegó el mail: si empezás ahora, en el Word va sin la hora." : "Sin el día y la hora del mail: en el Word va sin ese dato.","correo_cuando");
+  if(ya && !AP.ex) add("aviso",`Con ese mail ya hay una denuncia en el Word: «${ya.ya.slice(0,170)}». Si es esta misma, no la abras otra vez.`,"correo_cuando");
+}
+
 /* ---------- Archivos ---------- */
 $("apDrop").onclick=()=>$("apFile").click();
 $("apDrop").ondragover=e=>{ e.preventDefault(); $("apDrop").classList.add("drag"); };
@@ -2679,11 +3263,11 @@ $("apFile").onchange=e=>{ apAgregar(e.target.files); e.target.value=""; };
 function apAgregar(list){
   const pdfs=[...list].filter(f=>f.type==="application/pdf" || /\.pdf$/i.test(f.name));
   if(!pdfs.length){ toast("Tiene que ser un PDF","err"); return; }
-  if(AP.corriendo){ toast("Esperá a que termine la apertura en curso","err"); return; }
+  if(AP.corriendo){ denAlaCola(pdfs); return; }
   if(AP.estado==="ok" || (AP.tid && AP.files.length)) apLimpiar();      // la anterior ya se trabajó: este PDF es de otra presentación
+  AP.sinPdf=AP.hay && !AP.files.length; AP.nuevos=pdfs.map(f=>f.name);
   pdfs.forEach(f=>{ if(!AP.files.some(x=>x.name===f.name && x.size===f.size)) AP.files.push(f); });
   apPintarArchivos();
-  if(AP.hay) toast("Sumé el PDF: tocá «Leer la presentación» para volver a leer todo","ok");
 }
 function apPintarArchivos(){
   const box=$("apFiles"); box.innerHTML="";
@@ -2694,8 +3278,19 @@ function apPintarArchivos(){
     const rm=document.createElement("button"); rm.className="frm"; rm.textContent="✕"; rm.title="Quitar"; rm.setAttribute("aria-label","Quitar "+f.name);
     rm.onclick=()=>{ if(AP.corriendo) return; AP.files.splice(i,1); delete AP.txt[f.name]; apPintarArchivos(); apRevalidar(); };
     d.appendChild(rm); box.appendChild(d);
-    if(AP.txt[f.name]===undefined){ AP.txt[f.name]=""; textoPdf(f).then(t=>{ AP.txt[f.name]=t; apRevalidar(); }).catch(()=>{}); }
+    if(AP.txt[f.name]===undefined){
+      const lote=AP.txt; lote[f.name]=null;                 // null: todavía se está leyendo
+      textoPdf(f).catch(()=>"").then(t=>{ if(AP.txt!==lote) return; lote[f.name]=t; apRevalidar(); if(!AP.files.every(x=>lote[x.name]!=null)) return;
+        denClasificar();
+        if(AP.hay && !AP.den && !AP.corriendo && AP.files.some(x=>AP.nuevos.includes(x.name))) toast("Sumé el PDF: tocá «Leer la presentación» para volver a leer todo","ok");
+        AP.nuevos=[]; });
+    }
   });
+  AP.cola.forEach((f,i)=>{      // las denuncias que esperan (cada una es un expediente)
+    const d=document.createElement("div"); d.className="fileItem espera"; d.innerHTML=`<span class="ic">⏳</span><span class="fname" title="Espera su turno">${escapeHtml(f.name)}</span><button class="frm" title="Quitar" aria-label="Quitar ${escapeHtml(f.name)}">✕</button>`;
+    d.lastElementChild.onclick=()=>{ AP.cola.splice(i,1); apPintarArchivos(); }; box.appendChild(d);
+  });
+  denPintarCola();
   $("apLeer").textContent = AP.hay ? "✨ Volver a leer la presentación" : "✨ Leer la presentación";
   apRevalidar();
 }
@@ -2717,8 +3312,9 @@ async function apLeer(){
     const siglas=Object.values(AP.libreta).filter(s=>s.sigla).map(s=>s.sigla+(s.nombre?" = "+s.nombre:""));
     if(siglas.length) parts.push({text:"\nSiglas que ya usamos:\n"+siglas.join("\n")});
     parts.push({text:"\nExtraé los datos y devolvé el JSON pedido. No inventes nada: lo que no esté escrito va vacío."});
-    const r=await runTurn(t=>{ $("apLoaderTxt").textContent=t; }, { prompt:AP_PROMPT, schema:AP_SCHEMA, conv:[{role:"user", parts}], alLeer:o=>{ if(n===AP.lectura){ AP.leyendo=false; apMostrar(o); } } });
+    const r=await runTurn(t=>{ $("apLoaderTxt").textContent=t; }, { prompt:AP_PROMPT, schema:AP_SCHEMA, conv:[{role:"user", parts}], alLeer:o=>{ if(n===AP.lectura){ AP.leyendo=false; apMostrar(o); } } }, r=>{ if(n===AP.lectura) revisarLectura(r); });
     if(n!==AP.lectura) return;                        // mientras leía empezaste otra
+    if(r.ok) anotarLectura(r, true);
     if(r.ok) toast("Leído en "+r.segundos+" s ("+r.model+")","ok"); else apError(r.error);
   }catch(e){ if(n===AP.lectura) apError(e.message||String(e)); }
   finally{ if(n===AP.lectura) apFinLectura(); }
@@ -2733,9 +3329,18 @@ $("apLeer").onclick=apLeer;
 
 /* ---------- El formulario ---------- */
 const apMay=s=>String(s||"").replace(/\s+/g," ").trim().toUpperCase();
+function apCero(o){      // empieza un formulario nuevo con lo que se leyó
+  Object.assign(AP,{ leido:o||{}, hay:true, tid:"", hid:"", re:"", ex:"", estado:"", refAMano:false, textoAMano:false, cpAuto:"", sindAntes:"", den:false, correos:null, correoDe:null, firmado:null, vinculado:false, denDudas:false });
+  AP.tocados.clear();
+}
 function apMostrar(o){
   o=o||{};
-  AP.leido=o; AP.hay=true; AP.tocados.clear(); AP.tid=""; AP.hid=""; AP.re=""; AP.ex=""; AP.estado=""; AP.refAMano=false; AP.textoAMano=false; AP.cpAuto=""; AP.sindAntes="";
+  if(/^s/i.test(o.denuncia_emova||"")){                 // la leyó la IA (un escaneo)
+    const f=apFecha(o.fecha_presentacion), ref=denRef(o.denuncia_ref);
+    denMostrar({ fecha:f?`${String(f.d).padStart(2,"0")}/${String(f.m).padStart(2,"0")}/${f.a}`:"", ref, sind:DEN_SIND.filter(([,rx])=>rx.test(o.denuncia_partes||"")).map(([k])=>k), premetro:/premetro/i.test(ref) }, o);
+    return;
+  }
+  apCero(o);
   // la calle a veces viene con la altura pegada o con «N°»
   let calle=apMay(o.empresa_calle).replace(/\s*\bN(?:RO|[°ºO])?\.?\s*(?=\d+$)/," ").trim(), alt=soloNum(o.empresa_altura);
   const pegada=/^(.*\D)\s+(\d{2,5})$/.exec(calle);
@@ -2760,6 +3365,8 @@ function apDatos(){
   const d={}; document.querySelectorAll("[data-ap]").forEach(e=>{ d[e.dataset.ap]=apVal(e.dataset.ap); });
   ["empresa_nombre","empresa_calle","empresa_piso","empresa_depto","empresa_cp","sigla","sindicato_nombre","sindicato_domicilio","motivo"].forEach(k=>{ d[k]=d[k].toUpperCase(); });
   d.referencia=AP.ref?AP.ref.value.replace(/\s+/g," ").trim():apReferencia();
+  if(AP.den) Object.assign(d,{ denuncia:true, motivo:apVal("motivo"), correo_cuando:denCorreo(d.correo_cuando), motivo_planilla:"", sindicato_correo:"", sindicato_telefono:"" });
+  else{ delete d.denunciado; delete d.correo_cuando; }
   return d;
 }
 function apAbrirForm(resumen){
@@ -2768,13 +3375,13 @@ function apAbrirForm(resumen){
   const n=$("apNotas"), nota=String(AP.leido.notas||"").trim();
   n.style.display=nota?"block":"none"; n.textContent=nota?"📝 "+nota:"";
   $("apLeer").textContent="✨ Volver a leer la presentación";
-  apArmarPanel(); apRenderAuto(); apRevalidar();
+  apPintarTipo(); apArmarPanel(); apRenderAuto(); apRevalidar();
 }
 // Columna derecha: la referencia de GEDO y el texto de la apertura
 function apArmarPanel(){
   const lab=(t,id)=>{ const l=document.createElement("label"); l.className="lab"; l.textContent=t; l.htmlFor=id; return l; };
   const rw=$("apRefWrap"); rw.innerHTML="";
-  const rb=outBox(apReferencia(), 1, "Referencia GEDO"); AP.ref=rb.querySelector("textarea"); AP.ref.id="apRef";
+  const rb=outBox(apReferencia(), AP.den?2:1, "Referencia GEDO"); AP.ref=rb.querySelector("textarea"); AP.ref.id="apRef";
   AP.ref.oninput=()=>{ AP.refAMano=true; apRevalidar(); };
   rw.append(lab("Referencia para GEDO","apRef"), rb);
   const tw=$("apTextoWrap"); tw.innerHTML="";
@@ -2790,7 +3397,7 @@ function apActualizarTextos(){
   if(AP.texto && !AP.textoAMano) AP.texto.value=apTexto();
   else if(AP.texto){          // lo editaste a mano: solo se completan los números que faltaban
     if(AP.ex) AP.texto.value=AP.texto.value.replace("EX-…", exLargo(AP.ex));
-    if(AP.re) AP.texto.value=AP.texto.value.replace("RE-…", AP.re);
+    if(AP.re) AP.texto.value=AP.texto.value.replace(docAp()+"-…", AP.re);
   }
   const b=$("apTextoBox"); if(b) b.classList.toggle("listo", !!(AP.re && AP.ex));
 }
@@ -2802,6 +3409,11 @@ document.querySelectorAll("[data-ap]").forEach(e=>{
   e.addEventListener("change", ()=>{
     if(/cuit$/.test(k)) e.value=cuitLindo(e.value);
     if(k==="sigla"){ e.value=apMay(e.value).replace(/\.(?=\S)|\.$/g,""); ["nombre","cuit","domicilio","correo","telefono"].forEach(c=>AP.tocados.delete("sindicato_"+c)); apSindicato(); }
+    if(AP.den){
+      if(k==="denunciado") denDatos(true);
+      if(k==="correo_cuando"){ e.value=denCorreo(e.value)||e.value.trim(); denPintarCorreo(); }
+      denResumen(); apActualizarTextos(); apRevalidar(); return;
+    }
     if(k==="empresa_calle"||k==="empresa_altura") apDireccion("emp");
     if(k==="sindicato_domicilio") apDireccion("sind");
     if(k==="empresa_cp") AP.cpAuto="";
@@ -2821,6 +3433,7 @@ function apInfo(id, clase, html){ const b=$(id); b.className="apInfo"+(clase?" "
 // Completa los datos del sindicato: primero los de la libreta; si no está, los que trae la presentación
 // (y el agente los busca solo, una vez, en la carátula de su último expediente).
 function apSindicato(){
+  if(AP.den) return;
   const sigla=apVal("sigla"), k=apClave(sigla), s=AP.libreta[k], antes=AP.libreta[AP.sindAntes];
   if(antes && AP.sindAntes!==k) AP_SIND.forEach(c=>{ const e=apCampo("sindicato_"+c); if(e.value===(c==="cuit"?cuitLindo(antes[c]):antes[c]||"")) e.value=""; });
   AP.sindAntes=s?k:"";
@@ -2934,6 +3547,14 @@ function apValidar(){
     if(AP.estado==="ok") return [];            // recién terminó lo que pediste: no es un error
     add("error","Elegí al menos un paso.");
   }
+  if(AP.den) denValidar(d,p,add); else apValidarSind(d,p,add);
+  const sigue=p.vincular?"vincular":p.planilla||p.word?"agendar":"", doc=docAp();       // para esto hacen falta los dos números
+  if(sigue && !p.gedo && !numSade($("apRe")&&$("apRe").value,doc)) add("error",`Para ${sigue} sin subir a GEDO, escribí el número del ${doc}.`);
+  if(sigue && !p.caratular && !numSade($("apEx")&&$("apEx").value,"EX")) add("error",`Para ${sigue} sin caratular, escribí el número del expediente.`);
+  avisosLectura(true).forEach(m=>add("aviso",m));
+  return res;
+}
+function apValidarSind(d, p, add){
   if(p.gedo && !AP.files.length) add("error","Falta el PDF de la presentación: subilo, o destildá GEDO y escribí el RE si ya la subiste.");
   if(p.gedo||p.caratular){
     if(!d.empresa_nombre) add("error","Falta la razón social de la empresa.","empresa_nombre");
@@ -2962,16 +3583,12 @@ function apValidar(){
     if(!soloNum(d.sindicato_telefono) && !AP.buscando) add("aviso","Sin teléfono del sindicato: SADE lo pide, va a ir «0».","sindicato_telefono");
     if(cuitOk(d.empresa_cuit) && soloNum(d.empresa_cuit)===soloNum(d.sindicato_cuit)) add("error","La empresa y el sindicato tienen el mismo CUIT.","empresa_cuit","sindicato_cuit");
   }
-  const sigue=p.vincular?"vincular":p.planilla||p.word?"agendar":"";       // para esto hacen falta los dos números
-  if(sigue && !p.gedo && !numSade($("apRe")&&$("apRe").value,"RE")) add("error",`Para ${sigue} sin subir a GEDO, escribí el número del RE.`);
-  if(sigue && !p.caratular && !numSade($("apEx")&&$("apEx").value,"EX")) add("error",`Para ${sigue} sin caratular, escribí el número del expediente.`);
   const otras=String(AP.leido.otras_empresas||"").trim();
   if(otras) add("aviso","La presentación nombra a más de una empresa: "+otras+". El expediente se abre con la que está en el formulario.");
   // ¿lo que leyó la IA está en el PDF? (solo se puede controlar si el PDF tiene texto; los escaneos no tienen)
   const txt=AP.files.map(f=>AP.txt[f.name]||"").join("\n");
   if(txt.replace(/\s/g,"").length>500 && cuitOk(d.empresa_cuit) && !AP.tocados.has("empresa_cuit") && !txt.replace(/\D/g,"").includes(soloNum(d.empresa_cuit)))
     add("aviso","El CUIT de la empresa no aparece en el texto del PDF: controlalo.","empresa_cuit");
-  return res;
 }
 function apRevalidar(){
   const box=$("apValid"); if(!box) return [];
@@ -2983,6 +3600,7 @@ function apRevalidar(){
   const de=n=>new Set(v.filter(x=>x.nivel===n).flatMap(x=>x.campos)), mal=de("error"), ojo=de("aviso");
   document.querySelectorAll("[data-ap]").forEach(e=>{ const k=e.dataset.ap; e.classList.toggle("mal", mal.has(k)); e.classList.toggle("ojo", !mal.has(k) && ojo.has(k)); if(mal.has(k)) e.setAttribute("aria-invalid","true"); else e.removeAttribute("aria-invalid"); e.disabled=AP.corriendo; });
   if(AP.texto) AP.texto.readOnly=AP.corriendo;        // el agente ya se llevó el texto: es el que va al Word
+  document.querySelectorAll("#apTipo button, #denPartes button, #denMail button").forEach(e=>{ e.disabled=AP.corriendo; }); denPintarCola();
   const nt=$("apTextoNota"); if(nt) nt.textContent=apPasosSel().word?"✍️ Es el renglón que el agente anota en el Word de seguimiento: si lo cambiás acá, va como lo dejes.":"";
   const b=$("apGo");
   if(b){ const errs=v.some(x=>x.nivel==="error"); b.disabled=errs||!apAlguno(apPasosSel())||AP.corriendo||!!AP.buscando||AP.leyendo||!!(AP.re&&AP.ex&&AP.estado==="ok"); b.title=errs?"Corregí lo marcado en rojo":""; }
@@ -3016,28 +3634,36 @@ function apRenderAuto(){
   if(AP.corriendo && box.innerHTML.trim()) return;          // no pisar el progreso
   box.dataset.con=String(AGENTE.on);
   if(!AGENTE.on){ renderConectar(box); return; }
-  const cfg=AUTO.cfg||{};
+  const cfg=AUTO.cfg||{}, doc=docAp();
   box.innerHTML=`
     <h3>🤖 Abrir el expediente</h3>
     <div class="sesion" id="apSes"></div>
     ${AGENTE.remoto?`<div class="remota"><button class="btn sec sm" id="apVista">🖥️ Ventana remota</button><span class="muted">☁️ Agente en la nube</span></div>`:""}
-    <label class="chk"><input type="checkbox" id="apGedo"> GEDO: subir y firmar la presentación (RE)</label>
-    <input type="text" id="apRe" class="apNum" placeholder="RE ya generado: RE-AAAA-NNNNNNNN-GCABA-DGRDT" spellcheck="false" autocomplete="off" aria-label="Número del RE ya generado">
+    <label class="chk"><input type="checkbox" id="apGedo"> GEDO: subir y firmar ${AP.den?"la denuncia como ANEX (IF)":"la presentación (RE)"}</label>
+    <input type="text" id="apRe" class="apNum" placeholder="${doc} ya generado: ${doc}-AAAA-NNNNNNNN-GCABA-DGRDT" spellcheck="false" autocomplete="off" aria-label="Número del ${doc} ya generado">
     <label class="chk"><input type="checkbox" id="apCar"> SADE: caratular el expediente (EX)</label>
     <input type="text" id="apEx" class="apNum" placeholder="EX ya caratulado: EX-AAAA-NNNNNNNN-GCABA-DGRDT" spellcheck="false" autocomplete="off" aria-label="Número del expediente ya caratulado">
-    <label class="chk"><input type="checkbox" id="apVin" checked> Tramitar, vincular el RE y hacer el pase a ${escapeHtml((cfg.pase_reparticion||"DGRDT")+" / "+(cfg.pase_sector||"COLECTIVA"))}</label>
-    <label class="chk"><input type="checkbox" id="apXls" checked> Agendar en la planilla (COLECTIVAS)</label>
+    <label class="chk"><input type="checkbox" id="apVin" checked> ${AP.den?"Tramitar, vincular el IF y pasar a Guarda Temporal":"Tramitar, vincular el RE y hacer el pase a "+escapeHtml((cfg.pase_reparticion||"DGRDT")+" / "+(cfg.pase_sector||"COLECTIVA"))}</label>
+    ${AP.den?`<label class="chk" id="apYa" style="margin-left:22px"><input type="checkbox" id="apHecho"> Ya está vinculada y en Guarda Temporal</label>`:""}
+    <label class="chk"><input type="checkbox" id="apXls" checked> Agendar en la planilla (${AP.den?"pestaña DENUNCIAS":"COLECTIVAS"})</label>
     <label class="chk"><input type="checkbox" id="apDoc" checked> Agendar en el Word de seguimiento</label>
     <div id="apPrueba"></div>
     <button class="btn go" id="apGo">📂 Abrir expediente</button>
     <div class="pasos" id="apPasos"></div>`;
   $("apGedo").checked=!AP.re; $("apCar").checked=!AP.ex; $("apRe").value=AP.re; $("apEx").value=AP.ex;
-  const ver=()=>{ $("apRe").style.display=$("apGedo").checked?"none":""; $("apEx").style.display=$("apCar").checked?"none":""; apRevalidar(); };
-  $("apGedo").onchange=$("apCar").onchange=$("apVin").onchange=$("apXls").onchange=$("apDoc").onchange=ver;
-  [["apRe","RE","re"],["apEx","EX","ex"]].forEach(([id,tipo,k])=>{ $(id).oninput=()=>{ AP[k]=numSade($(id).value,tipo); apActualizarTextos(); apRevalidar(); }; $(id).onchange=()=>{ if(AP[k]) $(id).value=AP[k]; }; });
+  $("apGedo").onchange=$("apCar").onchange=$("apVin").onchange=$("apXls").onchange=$("apDoc").onchange=apVerPasos;
+  if($("apHecho")) $("apHecho").onchange=()=>{ AP.vinculado=$("apHecho").checked; apVerPasos(); };
+  [["apRe",doc,"re"],["apEx","EX","ex"]].forEach(([id,tipo,k])=>{ $(id).oninput=()=>{ AP[k]=numSade($(id).value,tipo); apActualizarTextos(); apRevalidar(); }; $(id).onchange=()=>{ if(AP[k]) $(id).value=AP[k]; }; });
   if($("apVista")) $("apVista").onclick=()=>abrirVista();
   $("apGo").onclick=apLanzar;
-  ver(); apPintarSesiones();
+  apVerPasos(); apPintarSesiones();
+}
+function apVerPasos(){      // lo que depende de los pasos tildados
+  if(!$("apGedo")) return;
+  $("apRe").style.display=$("apGedo").checked?"none":""; $("apEx").style.display=$("apCar").checked?"none":"";
+  if($("apYa")){ $("apYa").style.display=$("apVin").checked?"none":""; $("apHecho").checked=AP.vinculado; }
+  if(AP.den) apActualizarTextos();
+  apRevalidar();
 }
 async function apLanzar(){
   const v=apRevalidar();
@@ -3045,19 +3671,24 @@ async function apLanzar(){
   if(AP.corriendo || AP.buscando){ toast("Esperá a que el agente termine lo que está haciendo","err"); return; }
   if(!(parseFloat(AUTO.version)>=2)){ toast("El agente todavía no tiene esta función: hay que actualizarlo","err"); return; }
   const d=apDatos(), p=apPasosSel(), cfg=AUTO.cfg||{}, prueba=!!cfg.modo_prueba;
-  const re=p.gedo?"":numSade($("apRe").value,"RE"), ex=p.caratular?"":numSade($("apEx").value,"EX");
-  const lineas=prueba?[`• SADE: completar la carátula de ${d.sigla} - ${d.empresa_nombre} y CANCELARLA`]:[
+  const re=p.gedo?"":numSade($("apRe").value,docAp()), ex=p.caratular?"":numSade($("apEx").value,"EX");
+  const agenda=q=>(p.planilla||p.word) && `• Agendar ${q} en ${[p.planilla&&`la planilla (${AP.den?"DENUNCIAS":d.motivo_planilla})`, p.word&&"el Word de seguimiento"].filter(Boolean).join(" y en ")}`;
+  const lineas=prueba?[`• SADE: completar la carátula de ${AP.den?d.empresa_nombre+" - "+d.sigla:d.sigla+" - "+d.empresa_nombre} y CANCELARLA`]:AP.den?[
+    p.gedo && `• GEDO: subir y FIRMAR la denuncia (ANEX)\n   «${d.referencia}»`,
+    p.caratular && `• SADE: CREAR el expediente ${d.empresa_nombre} - ${d.sigla}\n   Motivo: ${d.motivo}\n   Solicitante: EMOVA · Denunciado: ${d.sindicato_nombre}`,
+    p.vincular && `• Vincular ${re||"el IF"} en ${ex||"el expediente"} y pasarlo a GUARDA TEMPORAL (no se puede deshacer)`,
+    agenda("la denuncia")].filter(Boolean):[
     p.gedo && `• GEDO: subir y FIRMAR la presentación\n   «${d.referencia}» · ${d.empresa_nombre} · CUIT ${d.empresa_cuit}`,
     p.caratular && `• SADE: CREAR el expediente ${d.sigla} - ${d.empresa_nombre}\n   Motivo: ${d.motivo||"AUDIENCIA"} · ${d.empresa_calle} ${d.empresa_altura}`,
     p.vincular && `• Vincular ${re||"el RE"} en ${ex||"el expediente"} y hacer el pase a ${cfg.pase_reparticion||"DGRDT"} / ${cfg.pase_sector||"COLECTIVA"}`,
-    (p.planilla||p.word) && `• Agendar la apertura en ${[p.planilla&&`la planilla (${d.motivo_planilla})`, p.word&&"el Word de seguimiento"].filter(Boolean).join(" y en ")}`].filter(Boolean);
+    agenda("la apertura")].filter(Boolean);
   const avisos=v.filter(x=>x.nivel==="aviso").map(x=>"⚠️ "+x.msg).join("\n");
-  const frena=!prueba && cfg.apertura_confirmar!==false && (p.gedo||p.caratular) ? "\n\n✋ El agente va a frenar antes de cada paso que no se puede deshacer, para que lo mires en la Ventana remota." : "";
+  const frena=!prueba && cfg[AP.den?"denuncia_confirmar":"apertura_confirmar"]!==false && (p.gedo||p.caratular||AP.den&&p.vincular) ? "\n\n✋ El agente va a frenar antes de cada paso que no se puede deshacer, para que lo mires en la Ventana remota." : "";
   if(!confirm((prueba?"🧪 MODO PRUEBA (no se crea nada)\n\n":"")+"El agente va a:\n\n"+lineas.join("\n")+(avisos?"\n\n"+avisos:"")+frena+"\n\n¿Empiezo?")) return;
   AP.corriendo=true; AP.estado=""; apRevalidar(); $("apGo").textContent="⏳ Trabajando…";
   try{
     const archivos=[]; for(const f of AP.files) archivos.push({nombre:f.name, base64:await fileToBase64(f)});
-    const r=await api("/api/trabajos",{method:"POST", body:JSON.stringify({ tipo:"abrir_expediente", caso:{sigla:d.sigla, empresa:d.empresa_nombre, expediente:ex}, datos:d, archivos, pasos:p, re, expediente:ex, texto:AP.texto && AP.textoAMano?AP.texto.value:"" })});
+    const r=await api("/api/trabajos",{method:"POST", body:JSON.stringify({ tipo:"abrir_expediente", caso:{sigla:d.sigla, empresa:d.empresa_nombre, expediente:ex}, datos:d, archivos, pasos:p, re, expediente:ex, texto:AP.texto && (AP.textoAMano || AP.den)?AP.texto.value:"" })});
     AP.tid=r.id; AP.hid=AP.hid||(r.id+"-"+Date.now()); AP.re=re; AP.ex=ex; apGuardarHist();
     await apSeguir();
   }catch(e){ toast("No se pudo iniciar: "+e.message,"err"); }
@@ -3073,12 +3704,15 @@ async function apSeguir(){
     const r=t.resultado||{};
     if((r.re && r.re!==AP.re) || (r.ex && r.ex!==AP.ex)){ AP.re=r.re||AP.re; AP.ex=r.ex||AP.ex; apActualizarTextos(); apGuardarHist(); }
   }});
-  AP.estado=t.estado; apGuardarHist(); apActualizarTextos();
   // lo que ya se hizo queda destildado, con su número: si algo falló, se sigue solo con lo que falta
-  const hecho=c=>(t.pasos||[]).some(p=>p.clave===c && p.estado==="ok");
-  if($("apGedo") && AP.re){ $("apGedo").checked=false; $("apRe").value=AP.re; $("apRe").style.display=""; }
-  if($("apCar") && AP.ex){ $("apCar").checked=false; $("apEx").value=AP.ex; $("apEx").style.display=""; }
-  [["apVin","vincular"],["apXls","planilla"],["apDoc","word"]].forEach(([id,c])=>{ if($(id) && hecho(c)) $(id).checked=false; });
+  const hecho=c=>(t.pasos||[]).some(p=>p.clave===c && p.estado==="ok"), mal=c=>(t.pasos||[]).some(p=>p.clave===c && p.estado==="error");
+  AP.estado=t.estado; if(hecho("vincular")) AP.vinculado=true;
+  apGuardarHist(); apActualizarTextos();
+  if($("apGedo") && AP.re){ $("apGedo").checked=false; $("apRe").value=AP.re; }
+  if($("apCar") && AP.ex){ $("apCar").checked=false; $("apEx").value=AP.ex; }
+  // (si quedó pendiente la vinculación o el pase de una denuncia, el Word sigue tildado: al terminar se completa su renglón)
+  [["apVin","vincular"],["apXls","planilla"],["apDoc","word"]].forEach(([id,c])=>{ if($(id) && hecho(c) && !(AP.den && c==="word" && mal("vincular"))) $(id).checked=false; });
+  apVerPasos();
   if(t.estado==="ok" && AP.ex){ toast(hecho("planilla")||hecho("word")?"Expediente abierto y agendado ✓":"Expediente abierto ✓ Ya podés copiar el texto","ok"); $("apTextoBox").scrollIntoView({behavior:"smooth", block:"center"}); }
   else if(t.estado==="ok") toast("Listo ✓","ok"); else if(t.estado==="cancelado") toast("Se descartó"+(t.descartado?": "+t.descartado.slice(0,120):""),"err"); else toast("Terminó con problemas: revisá los pasos","err");
   apCargarLibreta(); refrescarEstado();
@@ -3087,12 +3721,13 @@ async function apSeguir(){
 
 /* ---------- Empezar otra · historial · retomar si se recarga la página ---------- */
 function apNueva(){
-  if(AP.corriendo) toast("Esperá a que termine la apertura en curso","err"); else apLimpiar();
+  if(AP.corriendo) toast("Esperá a que termine la apertura en curso","err"); else{ AP.cola=[]; apLimpiar(); }
 }
 function apLimpiar(){
   AP.lectura++; apFinLectura();
-  Object.assign(AP,{ files:[], txt:{}, hay:false, leido:{}, ref:null, texto:null, refAMano:false, textoAMano:false, re:"", ex:"", tid:"", hid:"", estado:"", cpAuto:"", sindAntes:"", dir:{emp:null,sind:null} });
-  AP.tocados.clear(); document.querySelectorAll("[data-ap]").forEach(e=>{ e.value=""; });
+  Object.assign(AP,{ files:[], txt:{}, hay:false, leido:{}, ref:null, texto:null, refAMano:false, textoAMano:false, re:"", ex:"", tid:"", hid:"", estado:"", cpAuto:"", sindAntes:"", dir:{emp:null,sind:null},
+    den:false, partes:new Set(), correos:null, correoDe:null, firmado:null, vinculado:false, denDudas:false });
+  AP.tocados.clear(); document.querySelectorAll("[data-ap]").forEach(e=>{ e.value=""; }); apPintarTipo(); apInfo("denMail","","");
   $("apForm").style.display="none"; $("apVacio").style.display=""; $("apPanel").style.display="none"; $("apHint").style.display=""; $("apAuto").innerHTML="";
   $("apErr").style.display="none"; apInfo("apDirEmp","",""); apInfo("apLibreta","",""); apPintarArchivos();
 }
@@ -3100,7 +3735,7 @@ $("apNueva").onclick=apNueva;
 function apGuardarHist(){
   if(!AP.hid) return;
   const d=apDatos();
-  const o={ apertura:true, hid:AP.hid, tid:AP.tid, estado:AP.estado, sigla:d.sigla, empresa:d.empresa_nombre, expediente:AP.ex, re:AP.re, datos:d,
+  const o={ apertura:true, hid:AP.hid, tid:AP.tid, estado:AP.estado, sigla:d.sigla, empresa:d.empresa_nombre, expediente:AP.ex, re:AP.re, datos:d, vinculado:AP.vinculado,
             texto:AP.texto?AP.texto.value:"", resumen:$("apPide").textContent };
   const h=getHist(), i=h.findIndex(x=>x.out && x.out.hid===AP.hid);
   if(i>=0) h[i]={date:h[i].date, out:o}; else h.unshift({date:new Date().toISOString(), out:o});
@@ -3108,15 +3743,18 @@ function apGuardarHist(){
 }
 function apRestaurar(o){
   apLimpiar();
-  Object.assign(AP,{ hay:true, leido:{}, re:o.re||"", ex:o.expediente||"", tid:o.tid||"", hid:o.hid||"", estado:o.estado||"" });
-  apPoner(o.datos||{}); apMotivoPlanilla((o.datos||{}).motivo_planilla); apAbrirForm(o.resumen);
+  const d=o.datos||{};
+  Object.assign(AP,{ hay:true, leido:{}, re:o.re||"", ex:o.expediente||"", tid:o.tid||"", hid:o.hid||"", estado:o.estado||"", den:!!d.denuncia, vinculado:!!o.vinculado });
+  if(AP.den){ AP.partes=new Set(String(d.sigla||"").split(/\s+-\s+/).filter(Boolean)); AP.tocados.add("denunciado"); denPintarPartes(); }
+  apPoner(d); if(!AP.den) apMotivoPlanilla(d.motivo_planilla); denResumen(); apAbrirForm(o.resumen);
   if(o.datos && o.datos.referencia){ AP.ref.value=o.datos.referencia; AP.refAMano=true; }
-  if(o.texto && AP.re && AP.ex){ AP.texto.value=o.texto; AP.textoAMano=true; }
-  apInfo("apLibreta","",""); apDireccion("emp"); apRevalidar();
+  if(o.texto && AP.re && AP.ex && !(AP.den && o.texto===AP.texto.value)){ AP.texto.value=o.texto; AP.textoAMano=true; }
+  apInfo("apLibreta","",""); if(!AP.den) apDireccion("emp"); apRevalidar();
 }
 // Al conectarse: trae la libreta y, si quedó una apertura a mitad de camino (recargaste o cerraste la página), la sigue
 async function apAlConectar(){
   apCargarLibreta().then(()=>{ if(AP.hay && !AP.corriendo && !AP.re && !AP.ex) apSindicato(); });
+  denTraer().then(()=>{ if(AP.den && !AP.corriendo){ denDatos(); denBuscarCorreo(); apRevalidar(); } });
   const e=getHist().find(x=>x.out && x.out.apertura && x.out.tid && !x.out.estado && Date.now()-new Date(x.date)<24*3600e3);
   if(!e || AP.corriendo) return;
   try{ await api("/api/trabajos/"+e.out.tid); }
@@ -3147,6 +3785,7 @@ function pintarCfgAgente(){
       <label class="chk"><input type="checkbox" id="agImp" ${c.imprimir?"checked":""}> Imprimir siempre el documento final</label>
       <label class="chk"><input type="checkbox" id="agTadConf" ${c.tad_confirmar===false?"":"checked"}> TAD: frenar antes de «Generar Notificación y enviar» para revisarla en la Ventana remota</label>
       <label class="chk"><input type="checkbox" id="agApConf" ${c.apertura_confirmar===false?"":"checked"}> Abrir expediente: frenar antes de firmar, de «Caratular» y de guardar los Datos de Control, para mirarlo en la Ventana remota</label>
+      <label class="chk"><input type="checkbox" id="agDenConf" ${c.denuncia_confirmar===false?"":"checked"}> Denuncias de EMOVA: lo mismo, y también antes del pase a Guarda Temporal</label>
       <label class="lab">Trabajo que se traba, se descarta: minutos de espera (3 a 60)</label><input type="number" id="agDesc" min="3" max="60" value="${escapeHtml(String(c.descartar_min||10))}">
       <label class="lab">Planilla de agenda (link de Google Sheets)</label><input type="text" id="agXls" placeholder="https://docs.google.com/spreadsheets/…" value="${escapeHtml(c.agenda_excel||"")}">
       <label class="lab">Word de seguimiento (link de Drive)</label><input type="text" id="agDoc" placeholder="https://docs.google.com/document/…" value="${escapeHtml(c.agenda_word||"")}">
@@ -3178,7 +3817,7 @@ function pintarCfgAgente(){
     try{
       AUTO.cfg=await api("/api/config",{method:"POST",body:JSON.stringify({
         remitente:$("agRem").value.trim(), gedo_tipo_documento:$("agTipo").value.trim(), gedo_firmar:$("agFirmar").checked,
-        imprimir:$("agImp").checked, tad_confirmar:$("agTadConf").checked, apertura_confirmar:$("agApConf").checked, descartar_min:Math.min(60,Math.max(3,parseInt($("agDesc").value,10)||10)), agenda_excel:$("agXls").value.trim().replace(/^"|"$/g,""), agenda_word:$("agDoc").value.trim().replace(/^"|"$/g,""),
+        imprimir:$("agImp").checked, tad_confirmar:$("agTadConf").checked, apertura_confirmar:$("agApConf").checked, denuncia_confirmar:$("agDenConf").checked, descartar_min:Math.min(60,Math.max(3,parseInt($("agDesc").value,10)||10)), agenda_excel:$("agXls").value.trim().replace(/^"|"$/g,""), agenda_word:$("agDoc").value.trim().replace(/^"|"$/g,""),
         firma:$("agFirma").value.trim(),
         pase_reparticion:$("agRepar").value.trim().toUpperCase(), pase_sector:$("agSector").value.trim().toUpperCase(), pase_motivo:$("agMotivo").value.trim(),
         modo_prueba:$("agPrueba").checked, correo_prueba:$("agCorreo").value.trim() })});

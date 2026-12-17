@@ -11,6 +11,7 @@ las 8 salió solo a las 12, cuando ya estaba mandado a mano.)
 """
 import base64
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -29,7 +30,8 @@ _HAY = threading.Condition()            # cuida la cola y avisa cuando llega un 
 _LOCK = threading.Lock()
 _ACTUAL = []                            # el trabajo en curso (y, arriba, la búsqueda que se atiende mientras espera)
 
-RAPIDOS = ("buscar_mails", "traer_re", "datos_sindicato")      # solo leen y tardan poco: pasan adelante
+DE_OUTLOOK = ("buscar_mails", "hora_mail")                    # búsquedas: usan otra pestaña, se hacen aunque haya otro esperando
+RAPIDOS = DE_OUTLOOK + ("traer_re", "datos_sindicato")         # solo leen y tardan poco: pasan adelante
 VIEJO_S = 3600          # lo que pediste hace más de esto ya no se empieza a enviar ni a firmar
 SILENCIO_S = 480        # sin dar señales todo este tiempo = el navegador se colgó
 MINIMO_S = 240          # una pregunta espera por lo menos esto, aunque el trabajo ya haya estado parado antes
@@ -58,6 +60,8 @@ def _clave(datos):
     ex = "-".join(ex.groups()) if ex else ""
     if tipo == "datos_sindicato":
         return tipo + " " + _plano(datos.get("sigla"))
+    if tipo == "hora_mail":
+        return tipo + " " + _plano(datos.get("archivo"))
     if tipo in ("buscar_mails", "traer_re"):
         return f"{tipo} {ex}" if ex else ""
     if tipo == "notificar":
@@ -66,6 +70,8 @@ def _clave(datos):
         return f"notificar {ex} {que}" if ex and que else ""
     d = datos.get("datos") or {}
     que = _plano(d.get("referencia"))
+    if que and d.get("denuncia") and datos.get("archivos"):     # dos denuncias del mismo día pueden llamarse igual: vale la nota
+        que += " " + hashlib.sha256("".join(a.get("base64") or "" for a in datos["archivos"]).encode()).hexdigest()[:16]
     return f"{tipo} {_plano(d.get('empresa_nombre'))} {_plano(d.get('sigla'))} {que}" if que else ""
 
 
@@ -100,7 +106,8 @@ class Trabajo:
         caso = datos.get("caso") or {}
         nombre = "{} {} {} - {}".format(
             self.creado.strftime("%Y-%m-%d %H%M"),
-            caso.get("expediente") or {"abrir_expediente": "APERTURA", "datos_sindicato": "SINDICATO"}.get(self.tipo, "SIN-EX"),
+            caso.get("expediente") or {"abrir_expediente": "APERTURA", "datos_sindicato": "SINDICATO",
+                                       "hora_mail": "MAIL"}.get(self.tipo, "SIN-EX"),
             caso.get("sigla") or caso.get("sindicato") or "",
             caso.get("empresa") or "",
         )
@@ -967,8 +974,10 @@ def _ejecutar(t, pw_estado):
             return t.set_paso(p, "omitido", "Modo prueba: no se vincula ni se hace el pase (" + (", ".join(numeros) or "-") + ")")
         if caidos:
             return t.set_paso(p, "error", f"Pendiente: estaba caído {caidos}. Cuando vuelva, tocá «Notificar» otra vez y hago solo lo que falta.")
-        if not notifs_gedo and (notifs or not acta):          # (en la audiencia física puede no haber a quién notificar)
+        if not notifs_gedo and (not acta or any(tp in ("gedo", "tad") for tp, _, _ in plan)):      # (en la audiencia física puede no haber a quién)
             return t.set_paso(p, "omitido", "No hay notificación (GEDO o TAD) para vincular")
+        if not numeros:
+            return t.set_paso(p, "omitido", "El acta no se generó en GEDO: no hay nada para vincular")
         if sin_sade:
             return t.set_paso(p, "omitido", "A mano (elegiste seguir sin SADE): vincular " + ", ".join(numeros))
         if not caso.get("expediente"):
@@ -1011,6 +1020,8 @@ def _ejecutar(t, pw_estado):
 
     def agendar(p, donde):
         envios = [q for tp, _, q in plan if tp in ("mail", "tad")]
+        if acta and not caso.get("documento_notificado"):
+            return t.set_paso(p, "omitido", "No se agendó: el acta no se generó en GEDO")
         if envios and all(q["estado"] == "error" for q in envios):    # no se notificó: todavía no hay nada que agendar
             return t.set_paso(p, "omitido", "No se agendó: no se llegó a notificar")
         if donde == "excel":
@@ -1187,6 +1198,27 @@ def _ejecutar_buscar_mails(t, pw_estado):
                    (cfg.get("remitente") or "relaciones.laborales@"))
 
 
+def _ejecutar_hora_mail(t, pw_estado):
+    """Denuncias de EMOVA: cuándo llegó el mail que trajo ese PDF (para el «Correo 14/12, 19:17 Hs.» del Word) y si alguien ya
+    la anotó. Es una ayuda: si no se encuentra, la fecha se escribe a mano."""
+    import agenda_google
+    import outlook
+    cfg = config.cargar()
+    p = t.paso("hora_mail", "Buscar en Outlook el mail de la denuncia")
+    t.set_paso(p, "corriendo")
+    t.resultado["correos"] = []
+    horas = [f"{int(m[1])}/{int(m[2])}, {int(m[3]):02d}:{m[4]}" for m in (
+        re.search(r"(\d{1,2})/(\d{1,2})/\d{4}\s+(\d{1,2}):(\d{2})", c) for c in
+        outlook.cuando_llego(pw_estado["pagina"]("outlook"), str(t.datos.get("archivo") or ""), cfg, t)) if m]
+    ya = {}
+    try:
+        ya = agenda_google.denuncias_anotadas(pw_estado["contexto"](), cfg.get("agenda_word") or "", horas)
+    except Exception as e:
+        t.anotar(f"No pude mirar en el Word si ya estaba anotada ({str(e)[:160]}).")
+    t.resultado["correos"] = [{"cuando": h, "ya": ya.get(h, "")[:200]} for h in horas]
+    t.set_paso(p, "ok", "Llegó el " + " · ".join(horas) if horas else "No encontré el mail de ese PDF")
+
+
 # ---------------------------------------------------------------------------
 def _numero_sade(texto, tipo="", reparticion="DGRDT"):
     """Número SADE escrito a mano → 'RE-2026-01234567-GCABA-DGRDT' (o "" si no se entiende o es de otro tipo)."""
@@ -1217,62 +1249,80 @@ def _pedir_numero(t, p, texto, campo, tipo, botones, valor="", opcional=False, t
 DESPUES_DE_CARATULAR_S = 1800          # con el expediente ya creado, lo que se pregunta espera más (media hora)
 
 
+class SinPase(Exception):
+    """El usuario prefirió hacer el pase a mano."""
+
+
 def _ejecutar_abrir_expediente(t, pw_estado):
     """Abre un expediente con la presentación de un sindicato (los datos ya los revisó el usuario en la web):
-    GEDO (DOCPJ → RE) → Caratular Externo + Datos de Control (EX) → vincular el RE y pase → agenda."""
+    GEDO (DOCPJ → RE) → Caratular Externo + Datos de Control (EX) → vincular el RE y pase → agenda.
+    Con una denuncia de EMOVA es lo mismo, pero ANEX → IF y pase a Guarda Temporal (ver emova.py)."""
     import agenda_google
     import apertura
+    import emova
     import expediente
     import sindicatos
     cfg = config.cargar()
     d = t.datos.get("datos") or {}
+    den = bool(d.get("denuncia"))
+    doc, la_nota, freno = ("IF", "la denuncia", "denuncia_confirmar") if den else ("RE", "la presentación", "apertura_confirmar")
     pasos = t.datos.get("pasos") or {}
     prueba = bool(t.datos.get("prueba")) or bool(cfg.get("modo_prueba"))
     sigla, empresa = (d.get("sigla") or "").strip(), (d.get("empresa_nombre") or "").strip()
-    re_num = _numero_sade(t.datos.get("re"), "RE")
+    re_num = _numero_sade(t.datos.get("re"), doc)            # (en las denuncias, el IF)
     ex = _numero_sade(t.datos.get("expediente"), "EX")
 
-    p_arch = t.paso("archivos", "Preparar la presentación")
-    p_gedo = t.paso("gedo", "GEDO: subir y firmar la presentación (RE)")
+    p_arch = t.paso("archivos", f"Preparar {la_nota}")
+    p_gedo = t.paso("gedo", f"GEDO: subir y firmar {la_nota} ({'ANEX → IF' if den else doc})")
     p_car = t.paso("caratula", "SADE: caratular el expediente (EX)")
-    p_vin = t.paso("vincular", "SADE: tramitar, vincular el RE y hacer el pase")
+    p_vin = t.paso("vincular", "SADE: tramitar, vincular el IF y pasar a Guarda Temporal" if den else
+                   "SADE: tramitar, vincular el RE y hacer el pase")
     # (una página de la web abierta desde antes no manda estos dos: sigue como siempre)
     url_planilla, url_word = cfg.get("agenda_excel") or "", cfg.get("agenda_word") or ""
     p_xls = p_doc = None
     if pasos.get("planilla") and "docs.google.com" in url_planilla:
-        p_xls = t.paso("planilla", "Agendar en la planilla")
+        p_xls = t.paso("planilla", "Agendar en la planilla" + (" (pestaña DENUNCIAS)" if den else ""))
     if pasos.get("word") and "google.com" in url_word:
         p_doc = t.paso("word", "Agendar en el Word de seguimiento")
 
     if prueba:
         t.resultado["prueba"] = True
+    vinculado = []                                          # se llena al vincular (el pase puede quedar para hacer a mano)
 
     def publicar():
         t.resultado["re"], t.resultado["ex"] = re_num, ex
-        t.resultado["texto"] = apertura.texto_renglon(t.datos.get("texto"), ex, re_num, sigla, empresa, d.get("motivo"))
+        t.resultado["texto"] = emova.renglon(t.datos.get("texto"), ex, re_num, d, p_vin["estado"] != "error" or vinculado) if den else \
+            apertura.texto_renglon(t.datos.get("texto"), ex, re_num, sigla, empresa, d.get("motivo"))
         t.resumen.update(caso={"sigla": sigla, "empresa": empresa, "expediente": ex}, datos=d)
         _guardar_resumen(t)
 
     def frenar(p):
-        """La primera vez (apertura_confirmar) se frena antes de cada paso que no se puede deshacer."""
+        """La primera vez (apertura_confirmar, denuncia_confirmar) se frena antes de cada paso que no se puede deshacer."""
         textos = {
-            "firmar": ("La presentación quedó lista en GEDO ({}). Mirala en la Ventana remota: ¿la firmo?", "✍️ Firmar"),
+            "firmar": (la_nota.capitalize() + " quedó lista en GEDO ({}). Mirala en la Ventana remota: ¿la firmo?", "✍️ Firmar"),
             "caratular": ("La carátula quedó completa ({}). Mirala en la Ventana remota: ¿genero el expediente? "
                           "(al apretar «Caratular» SADE lo crea)", "📂 Caratular"),
             "datos_control": ("Los Datos de Control quedaron completos ({}). Miralos en la Ventana remota: ¿los guardo?",
                               "💾 Guardar"),
+            "pase": ("El IF ya está vinculado y el pase quedó completo ({}). Miralo en la Ventana remota: ¿lo hago? "
+                     "(no se puede deshacer)", "📤 Hacer el pase"),
         }
 
         def f(paso, resumen):
-            if not cfg.get("apertura_confirmar", True):
+            if not cfg.get(freno, True):
                 return
             texto, boton = textos[paso]
             botones = [{"accion": "seguir", "texto": boton}]
-            if paso != "datos_control":                     # ahí el expediente ya existe: no se puede cancelar
+            if paso == "pase":
+                botones.append({"accion": "a_mano", "texto": "Lo hago yo"})
+            elif paso != "datos_control":                   # ahí el expediente ya existe: no se puede cancelar
                 botones.append({"accion": "cancelar", "texto": "Cancelar"})
             # (con el expediente ya creado se espera más: no conviene dejar sus Datos de Control a medias)
-            if t.preguntar(p, texto.format(resumen), botones=botones,
-                           timeout_s=DESPUES_DE_CARATULAR_S if paso == "datos_control" else None).get("accion") == "cancelar":
+            r = t.preguntar(p, texto.format(resumen), botones=botones,
+                            timeout_s=DESPUES_DE_CARATULAR_S if paso in ("datos_control", "pase") else None).get("accion")
+            if r == "a_mano":                               # lo demás ya está: se sigue con la agenda
+                raise SinPase()
+            if r == "cancelar":
                 t.cancelar = True
                 raise Cancelado("lo frenaste antes de " + paso)
         return f
@@ -1285,7 +1335,8 @@ def _ejecutar_abrir_expediente(t, pw_estado):
     h, pdf, caratulado, firmando = apertura.clave_registro(rutas, re_num), "", False, False
     if rutas:
         fecha = re.sub(r"\D+", "-", d.get("fecha_presentacion") or "").strip("-")
-        pdf = apertura.pdf_unico(rutas, t.carpeta, limpiar_nombre(f"Presentacion {sigla} {fecha}".strip(), 60) + ".pdf")
+        pdf = apertura.pdf_unico(rutas, t.carpeta, limpiar_nombre(
+            f"{'Denuncia EMOVA' if den else 'Presentacion'} {sigla} {fecha}".strip(), 60) + ".pdf")
     if h:
         previo = {} if prueba else apertura.registro(h)
         # (si la web ya mandó esos mismos números, es la continuación: no hay nada que preguntar)
@@ -1297,14 +1348,14 @@ def _ejecutar_abrir_expediente(t, pw_estado):
                 "se mandó a firmar en GEDO (sin número anotado)" if previo.get("firmando") else ""), previo.get("ex") or (
                 "se apretó «Caratular» (sin número anotado)" if previo.get("caratulado") else ""),
                 "vinculado y con el pase hecho" if previo.get("vinculado") else "") if x)
-            r = t.preguntar(p_arch, f"Con esta misma presentación ya se trabajó el {previo.get('cuando')}: {hecho}. "
+            r = t.preguntar(p_arch, f"Con esta misma {la_nota[3:]} ya se trabajó el {previo.get('cuando')}: {hecho}. "
                                     "¿Sigo solo con lo que falta? (así no se crea otro expediente)", botones=[
                 {"accion": "retomar", "texto": "Sí, solo lo que falta"},
                 {"accion": "todo", "texto": "No, hacer todo de nuevo"},
                 {"accion": "cancelar", "texto": "Cancelar"}])
             if r.get("accion") == "cancelar":
                 t.cancelar = True
-                raise Cancelado("esta presentación ya se había trabajado")
+                raise Cancelado(f"esta {la_nota[3:]} ya se había trabajado")
             if r.get("accion") == "retomar":
                 re_num, ex = re_num or previo.get("re") or "", ex or previo.get("ex") or ""
                 caratulado = bool(previo.get("caratulado")) and not ex
@@ -1316,13 +1367,15 @@ def _ejecutar_abrir_expediente(t, pw_estado):
                 apertura.anotar_registro(h, nuevo=True)
     if not prueba:
         apertura.anotar_registro(h, sigla=sigla, empresa=empresa, **({"re": re_num} if re_num else {}))
-        if sigla and apertura.cuit_valido(d.get("sindicato_cuit")):
+        if den:
+            emova.guardar(d)                                # son los datos que el usuario acaba de revisar
+        elif sigla and apertura.cuit_valido(d.get("sindicato_cuit")):
             # la libreta: son los datos que el usuario acaba de revisar
             sindicatos.guardar(sigla, {"nombre": d.get("sindicato_nombre"), "cuit": d.get("sindicato_cuit"),
                                        "domicilio": d.get("sindicato_domicilio"), "correo": d.get("sindicato_correo"),
                                        "telefono": d.get("sindicato_telefono")}, "revisado en una apertura")
     t.set_paso(p_arch, "ok", os.path.basename(pdf) + (f" ({len(rutas)} PDF unidos)" if len(rutas) > 1 else "")
-               if pdf else "Sin PDF (la presentación ya está en GEDO)")
+               if pdf else f"Sin PDF ({la_nota} ya está en GEDO)")
 
     def falla(p, e):
         t.anotar(traceback.format_exc()[-1500:])
@@ -1340,9 +1393,9 @@ def _ejecutar_abrir_expediente(t, pw_estado):
     else:
         t.set_paso(p_gedo, "corriendo")
         if firmando:
-            _, re_num = _pedir_numero(t, p_gedo, "La vez pasada la presentación se mandó a firmar y no quedó anotado el "
-                                      "número. Fijate en GEDO (Avisos): si salió el RE, escribilo.", "documento", "RE", [
-                {"accion": "seguir", "texto": "Seguir con este RE"},
+            _, re_num = _pedir_numero(t, p_gedo, f"La vez pasada {la_nota} se mandó a firmar y no quedó anotado el "
+                                      f"número. Fijate en GEDO (Avisos): si salió el {doc}, escribilo.", "documento", doc, [
+                {"accion": "seguir", "texto": f"Seguir con este {doc}"},
                 {"accion": "subir", "texto": "No se firmó: subirla de nuevo"}])
         while not re_num:
             t.revisar_cancelacion()
@@ -1352,15 +1405,15 @@ def _ejecutar_abrir_expediente(t, pw_estado):
             except Exception as e:
                 falla(p_gedo, e)
                 que, re_num = _pedir_numero(
-                    t, p_gedo, f"No pude terminar la presentación en GEDO: {str(e)[:260]} Podés reintentar o, si la "
-                               "firmaste vos, escribir el RE.", "documento", "RE", [
+                    t, p_gedo, f"No pude terminar {la_nota} en GEDO: {str(e)[:260]} Podés reintentar o, si la "
+                               f"firmaste vos, escribir el {doc}.", "documento", doc, [
                         {"accion": "reintentar", "texto": "🔄 Reintentar"},
-                        {"accion": "seguir", "texto": "Seguir con este RE"},
+                        {"accion": "seguir", "texto": f"Seguir con este {doc}"},
                         {"accion": "cancelar", "texto": "Cancelar"}])
                 if que == "cancelar":
                     t.cancelar = True
                     t.set_paso(p_gedo, "error", str(e)[:300])
-                    raise Cancelado("la presentación no se subió a GEDO")
+                    raise Cancelado(f"{la_nota} no se subió a GEDO")
         apertura.anotar_registro(h, re=re_num, firmando=False)
         t.set_paso(p_gedo, "ok", re_num)
     publicar()
@@ -1466,13 +1519,15 @@ def _ejecutar_abrir_expediente(t, pw_estado):
                     break
         if ex:
             al_numero(ex)
-            if sigla and d.get("sindicato_domicilio"):      # en la libreta queda el domicilio como lo escribe SADE
+            if den:
+                emova.guardar(d)
+            elif sigla and d.get("sindicato_domicilio"):    # en la libreta queda el domicilio como lo escribe SADE
                 sindicatos.guardar(sigla, {"domicilio": d["sindicato_domicilio"]}, ex)
             t.set_paso(p_car, "ok", ex)
         else:
             con_re = f" con {re_num}" if re_num else ""      # no quedó hecho: no se puede dar por terminado
             t.set_paso(p_car, "error", (
-                f"A mano: el expediente ya se creó. Completá sus Datos de Control y vinculale {re_num or 'el RE'} (o volvé a "
+                f"A mano: el expediente ya se creó. Completá sus Datos de Control y vinculale {re_num or 'el ' + doc} (o volvé a "
                 "tocar el botón de la web con su número y lo sigo yo)") if estado["caratulado"] else
                 "A mano: caratular el expediente" + con_re)
     publicar()
@@ -1482,17 +1537,33 @@ def _ejecutar_abrir_expediente(t, pw_estado):
         t.set_paso(p_vin, "omitido", "Modo prueba: no se vincula ni se hace el pase" if prueba else
                    "Ya estaba hecho" if ex and re_num and h and apertura.registro(h).get("vinculado") else "Sin vincular")
     elif not (ex and re_num):
-        t.set_paso(p_vin, "omitido", "Falta " + ("el RE" if ex else "el expediente") + " para vincular")
+        t.set_paso(p_vin, "omitido", "Falta " + (f"el {doc}" if ex else "el expediente") + " para vincular")
     else:
         t.set_paso(p_vin, "corriendo")
         esperas = 0
+
+        def ya_pasado():
+            """Denuncias: si algo falla, primero se mira si el pase no está hecho (a mano, o en un intento anterior)."""
+            try:
+                return den and expediente.en_guarda_temporal(pw_estado["pagina"]("expediente"), ex, t)
+            except Exception as e:
+                t.anotar(f"No pude mirar en SADE si {ex} ya está en Guarda Temporal ({str(e)[:160]}).")
+                return False
+
         while True:
             t.revisar_cancelacion()
             try:
-                hechos = expediente.vincular_y_pase(pw_estado["pagina"]("expediente"), ex, [re_num], cfg, t)
+                hechos = expediente.vincular_y_pase(pw_estado["pagina"]("expediente"), ex, [re_num], dict(cfg, **emova.PASE) if den else cfg,
+                                                    t, confirmar=frenar(p_vin) if den else None, al_vincular=lambda: vinculado.append(re_num))
                 apertura.anotar_registro(h, vinculado=True)
                 t.resultado["vinculados"] = hechos
-                t.set_paso(p_vin, "ok", f"Vinculado {', '.join(hechos)} · pase a {cfg.get('pase_reparticion')} / {cfg.get('pase_sector')}")
+                t.set_paso(p_vin, "ok", f"Vinculado {', '.join(hechos)} · pase a " + (
+                    emova.PASE["pase_estado"] if den else f"{cfg.get('pase_reparticion')} / {cfg.get('pase_sector')}"))
+                break
+            except SinPase:
+                # (no se toca SADE: la ventana del pase quedó abierta y completa para que lo hagas vos)
+                t.set_paso(p_vin, "error", f"A mano: el pase a Guarda Temporal de {ex} ({re_num} ya está vinculado). Cuando lo "
+                                           "hagas, tocá «Seguir con lo que falta» y completo el Word")
                 break
             except Exception as e:
                 if isinstance(e, expediente.NoExiste) and estado["caratulado"] and esperas < 3:
@@ -1501,22 +1572,30 @@ def _ejecutar_abrir_expediente(t, pw_estado):
                     time.sleep(10)
                     continue
                 falla(p_vin, e)
+                if ya_pasado():
+                    vinculado.append(re_num)
+                    apertura.anotar_registro(h, vinculado=True)
+                    t.set_paso(p_vin, "ok", f"{ex} ya está en Guarda Temporal")
+                    break
                 r = t.preguntar(p_vin, f"No pude vincular o hacer el pase de {ex}: {str(e)[:260]}", botones=[
                     {"accion": "reintentar", "texto": "🔄 Reintentar"},
                     {"accion": "saltear", "texto": "Lo termino a mano"}])
                 if r.get("accion") != "reintentar":
-                    t.set_paso(p_vin, "error", f"A mano: vincular {re_num} en {ex} y hacer el pase")
+                    t.set_paso(p_vin, "error", f"A mano: vincular {re_num} en {ex} y hacer el pase" + (" a Guarda Temporal" if den else ""))
                     break
+        publicar()
 
     # 5) la agenda: fila nueva en la planilla y renglón en el Word (si ya estaban, no los repite). El expediente ya
     # existe: se anota aunque la vinculación haya quedado para hacer a mano.
     def en_planilla():
         fila = {"expediente": ex, "presentacion": re_num, "sigla": sigla, "empresa": empresa,
                 "motivo": d.get("motivo_planilla"), "fecha_presentacion": d.get("fecha_presentacion")}
-        return agenda_google.agendar_apertura(pw_estado["contexto"](), url_planilla, fila, t, apertura.registro(h).get("abierto") or "")
+        agendar = agenda_google.agendar_denuncia if den else agenda_google.agendar_apertura
+        return agendar(pw_estado["contexto"](), url_planilla, fila, t, apertura.registro(h).get("abierto") or "")
 
     def en_word():
-        return agenda_google.agendar_apertura_word(pw_estado["contexto"](), url_word, t.resultado["texto"], {"empresa": empresa}, t)
+        return agenda_google.agendar_apertura_word(pw_estado["contexto"](), url_word, t.resultado["texto"], {"empresa": empresa}, t,
+                                                   marcado=emova.marcar(t.resultado["texto"]) if den else None)
 
     for p, agendar in ((p_xls, en_planilla), (p_doc, en_word)):
         if p is None:
@@ -1524,7 +1603,7 @@ def _ejecutar_abrir_expediente(t, pw_estado):
         t.revisar_cancelacion()
         if prueba or not (ex and re_num):
             t.set_paso(p, "omitido", "Modo prueba: no se agenda" if prueba else
-                       "Falta " + ("el RE" if ex else "el expediente") + " para agendar")
+                       "Falta " + (f"el {doc}" if ex else "el expediente") + " para agendar")
             continue
         t.set_paso(p, "corriendo")
         try:
@@ -1533,9 +1612,10 @@ def _ejecutar_abrir_expediente(t, pw_estado):
             falla(p, e)
             t.set_paso(p, "error", str(e)[:400])
 
-    if not prueba and cfg.get("apertura_confirmar", True) and all(p["estado"] == "ok" for p in (p_gedo, p_car, p_vin)):
-        config.guardar({"apertura_confirmar": False})
-        t.anotar("Primera apertura completa: desde ahora va de corrido, sin frenar (se puede cambiar en ⚙️ Ajustes).")
+    if not prueba and cfg.get(freno, True) and all(p["estado"] == "ok" for p in (p_gedo, p_car, p_vin)):
+        config.guardar({freno: False})
+        t.anotar(f"Primera {'denuncia' if den else 'apertura'} completa: desde ahora va de corrido, sin frenar (se puede cambiar en "
+                 "⚙️ Ajustes).")
 
 
 def _ejecutar_datos_sindicato(t, pw_estado):
@@ -1579,7 +1659,8 @@ def _mirando():
 
 
 _EJECUTORES = {"notificar": _ejecutar, "traer_re": _ejecutar_traer_re, "buscar_mails": _ejecutar_buscar_mails,
-               "abrir_expediente": _ejecutar_abrir_expediente, "datos_sindicato": _ejecutar_datos_sindicato}
+               "hora_mail": _ejecutar_hora_mail, "abrir_expediente": _ejecutar_abrir_expediente,
+               "datos_sindicato": _ejecutar_datos_sindicato}
 
 
 def _correr(t, estado):
@@ -1591,7 +1672,7 @@ def _correr(t, estado):
         t.atender = lambda: _atender_busquedas(t, estado)
     _ACTUAL.append(t)
     try:
-        if t.tipo != "buscar_mails":
+        if t.tipo not in DE_OUTLOOK:
             _carpeta_libre(t)
         _EJECUTORES.get(t.tipo, _ejecutar)(t, estado)
         t.estado = "con_errores" if any(p["estado"] == "error" for p in t.pasos) else "ok"
@@ -1615,7 +1696,7 @@ def _atender_busquedas(t, estado):
     """Mientras un trabajo espera algo de SADE o tuyo, hace las búsquedas en Outlook que estén en la cola (usan otra
     pestaña) y deja adelante la que estaba: buscar un mail no queda nunca atrás de otra cosa trabada."""
     with _HAY:
-        q = next((x for x in _COLA if x.tipo == "buscar_mails"), None)
+        q = next((x for x in _COLA if x.tipo in DE_OUTLOOK), None)
         if not q:
             return
         _COLA.remove(q)
@@ -1700,14 +1781,19 @@ def _bucle():
 
     def descanso():
         """Cada 4 minutos sin trabajo: mantener viva la sesión de SADE (desde la pestaña abierta)."""
-        if not navegador.chrome_activo() or login_en_curso():
+        if not navegador.chrome_activo():
+            return
+        solo = os.name == "posix" and not _mirando()        # en la nube y sin nadie usando la Ventana remota
+        if login_en_curso() and not solo:                   # puede que estés iniciando sesión
             return
         ctx = asegurar()
+        if solo:                                            # (un login que quedó abierto no corta la sesión de la otra)
+            navegador.ordenar_sade(ctx)
         for pg in navegador.pestanias_sade(ctx):
             if navegador.caido(pg):                         # había quedado en el «503»: se vuelve a probar
                 navegador.ir(pg, navegador.URL_GEDO)
         gedo.mantener_sesion(ctx)
-        if os.name == "posix" and not _mirando():           # en la nube: que no quede la memoria ocupada
+        if solo:                                            # en la nube: que no quede la memoria ocupada
             agenda_google.cerrar_pestanias(ctx, config.cargar())
 
     while True:

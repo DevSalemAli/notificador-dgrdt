@@ -191,6 +191,16 @@ def verificar(page, expediente, t):
     return page, _leer_fila(fila)
 
 
+def en_guarda_temporal(page, expediente, t):
+    """¿El EX ya está en Guarda Temporal? Lo dice la fila del buscador (no lo abre). Si la ventana del pase sigue abierta no
+    se hizo, y no se la toca: se puede terminar ahí a mano."""
+    env = _ventana_pase(page)
+    if env.count() and env.is_visible():
+        return False
+    _, fila = verificar(page, expediente, t)
+    return any(re.search(r"guarda\s+temporal", str(v), re.I) for v in fila.values())
+
+
 def _leer_fila(fila):
     """Columnas de la fila de resultados → {'Tarea/Estado': 'Iniciación', 'Usuario Anterior': 'JPEREZ', …}."""
     try:
@@ -365,10 +375,17 @@ def _ventana_pase(page):
     return page.locator(".z-window-modal, .z-window-highlighted").filter(has_text="Realizar Pase y Comunicar").last
 
 
-def realizar_pase(page, win, cfg, t, ejecutar=True):
+def realizar_pase(page, win, cfg, t, ejecutar=True, confirmar=None):
+    """`confirmar(paso, resumen)`, si está, frena con la ventana del pase completa, antes de apretar «Realizar Pase»."""
     env = completar_pase(page, win, cfg, t)
-    if ejecutar:
-        confirmar_pase(page, env, t)
+    if not ejecutar:
+        return env
+    if confirmar:
+        vals = leer_pase(page, env) or {}
+        confirmar("pase", ", ".join(v for v in vals.get("vals", []) if v) or cfg.get("pase_estado") or "Tramitación")
+        if not (env.count() and env.is_visible()):           # ¿lo hiciste vos en la Ventana remota, o se cerró sola?
+            raise RuntimeError("La ventana del pase ya no está abierta en SADE.")
+    confirmar_pase(page, env, t)
     return env
 
 
@@ -397,11 +414,16 @@ def completar_pase(page, win, cfg, t):
         body.type(motivo, delay=5)
     time.sleep(0.6)
     # Estado / Repartición / Sector
+    estado = (cfg.get("pase_estado") or "Tramitación").strip()
+    if estado.lower() == "guarda temporal":
+        _elegir_estado(page, env, estado, t)               # el destino lo pone SADE solo (queda deshabilitado)
+        t.anotar("SADE: pase completado (sin confirmar) → " + ", ".join(v for v in (leer_pase(page, env) or {}).get("vals", []) if v))
+        return env
     combos = env.locator("input.z-combobox-input")
     if combos.count():
         est = combos.first
-        if (est.input_value() or "").strip().lower() != (cfg.get("pase_estado") or "Tramitación").lower():
-            est.fill(cfg.get("pase_estado") or "Tramitación")
+        if (est.input_value() or "").strip().lower() != estado.lower():
+            est.fill(estado)
             est.press("Tab")
     bandboxes = env.locator(".z-bandbox")
     _elegir_en_bandbox(page, bandboxes.nth(0), cfg.get("pase_reparticion") or "DGRDT", t)
@@ -414,6 +436,40 @@ def completar_pase(page, win, cfg, t):
     vals = leer_pase(page, env) or {}
     t.anotar("SADE: pase completado (sin confirmar) → " + ", ".join(v for v in vals.get("vals", []) if v))
     return env
+
+
+def _elegir_estado(page, env, estado, t):
+    """Elige el estado del pase de la lista (no alcanza con escribirlo: de eso depende qué hace SADE con el destino) y
+    controla que haya quedado."""
+    plano = lambda x: re.sub(r"\s+", " ", str(x or "")).strip().lower()
+    est = env.locator("input.z-combobox-input").first
+    est.wait_for(state="visible", timeout=15000)
+    vistas = []
+    for _ in range(3):
+        if plano(est.input_value()) == plano(estado):
+            break
+        boton = est.locator("xpath=..").locator("a.z-combobox-button").first
+        try:
+            boton.click(timeout=6000)
+        except Exception:
+            boton.evaluate("b => b.click()")
+        ops = page.locator(".z-combobox-popup.z-combobox-open .z-comboitem")
+        for _ in range(12):
+            navegador.pausa(page, 0.4)
+            if ops.count():
+                break
+        vistas = [re.sub(r"\s+", " ", x).strip() for x in ops.all_inner_texts()] or vistas
+        igual = next((i for i, x in enumerate(vistas) if plano(x) == plano(estado)), None)
+        if igual is not None and igual < ops.count():
+            ops.nth(igual).click()
+            navegador.pausa(page, 2)                       # SADE vuelve a dibujar el destino
+            _cerrar_avisos(page, t)
+        else:
+            page.keyboard.press("Escape")
+            navegador.pausa(page, 1)
+    if plano(est.input_value()) != plano(estado):
+        raise RuntimeError(f"No pude elegir «{estado}» en el estado del pase" + (
+            ": SADE ofrece " + ", ".join(x for x in vistas if x) if vistas else "") + ".")
 
 
 def _elegir_en_bandbox(page, bandbox, codigo, t):
@@ -478,12 +534,14 @@ def confirmar_pase(page, env, t):
     t.anotar("SADE: pase realizado.")
 
 
-def vincular_y_pase(page, expediente, numeros, cfg, t, hacer_pase=True):
+def vincular_y_pase(page, expediente, numeros, cfg, t, hacer_pase=True, confirmar=None, al_vincular=None):
     win = abrir_expediente(page, expediente, t)
     page = win.page        # puede ser otra pestaña (si la sesión se inició en otra)
     hechos = vincular(page, win, numeros, t)
+    if al_vincular:
+        al_vincular()
     if hacer_pase:
-        realizar_pase(page, win, cfg, t)
+        realizar_pase(page, win, cfg, t, confirmar=confirmar)
     return hechos
 
 

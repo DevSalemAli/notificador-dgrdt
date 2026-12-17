@@ -207,6 +207,11 @@ def _ir_a(page, ref):
     time.sleep(0.7)
 
 
+class Texto(str):
+    """Valor que tiene que quedar tal cual. Al escribir en una columna, Google propone completar con lo que ya hay más
+    arriba («AGTSYP» → «AGTSYP - UTA») y con Tab lo acepta: antes hay que borrar la propuesta."""
+
+
 class Opcion(str):
     """Valor de una celda con desplegable: se elige la opción EXACTA de la lista. Si solo se tipea y se aprieta Tab,
     Google se queda con la primera que contiene el texto (con «SEC» cargaba «FAECYS - SEC»)."""
@@ -235,6 +240,10 @@ def _tipear_fila(page, valores):
             page.keyboard.type(v, delay=8)
             if isinstance(v, Opcion):
                 _elegir_opcion(page, v)
+            elif isinstance(v, Texto):
+                time.sleep(0.35)                 # (la propuesta aparece un instante después, seleccionada)
+                page.keyboard.press("Delete")
+                time.sleep(0.1)
         page.keyboard.press("Tab")
         time.sleep(0.25)
     time.sleep(0.5)
@@ -321,6 +330,89 @@ def agendar_apertura(ctx, url, caso, t, abierto=""):
     raise RuntimeError(f"Escribí la apertura en la fila {fila + 1} de la planilla pero no pude verificarla (revisala).")
 
 
+# ------------------------------------------------------------------ denuncias de EMOVA: pestaña «DENUNCIAS <año>»
+_DEN = {"presentada": 1, "apertura": 2, "ex": 4, "denunciante": 5, "denunciado": 6, "gedo": 7, "cant": 8, "descripcion": 9}   # B a J
+
+
+def _hoja_denuncias(ctx, sheet_id, anio):
+    """(nombre, gid) de la pestaña de las denuncias: se busca por el nombre, porque cada año es otra."""
+    r = ctx.request.get(f"https://docs.google.com/spreadsheets/d/{sheet_id}/htmlview", timeout=60000)
+    hojas = re.findall(r'items\.push\(\{name:\s*"((?:[^"\\]|\\.)*)".*?gid:\s*"(\d+)"', r.text()) if r.status == 200 else []
+    if not hojas:
+        raise RuntimeError("No pude leer las pestañas de la planilla (¿sesión de Google iniciada en la ventana del notificador?).")
+    den = [(n.strip(), g) for n, g in hojas if re.match(r"\s*DENUNCIAS\b", n, re.I)]
+    del_anio = [x for x in den if str(anio) in x[0]] or (den if len(den) == 1 else [])
+    if not del_anio:
+        raise RuntimeError(f"La planilla no tiene una pestaña «DENUNCIAS {anio}».")
+    return del_anio[0]
+
+
+def agendar_denuncia(ctx, url, caso, t, abierto=""):
+    """Una denuncia de EMOVA: fila nueva en la pestaña de las denuncias. El denunciante, el denunciado y la descripción se
+    copian de la última fila con los mismos sindicatos (así quedan escritos siempre igual)."""
+    sheet_id, _ = ids_planilla(url)
+    if not sheet_id:
+        raise RuntimeError("El link de la planilla no es válido.")
+    ex, partes = caso.get("expediente") or "", (caso.get("sigla") or "").strip()
+    if not clave_ex(ex):
+        raise RuntimeError("Falta el número de expediente para agendar.")
+    hoy = dt.date.today()
+    abierto = abierto or f"{hoy.day}/{hoy.month}/{hoy.year}"
+    hoja, gid = _hoja_denuncias(ctx, sheet_id, hoy.year)
+    page = _abrir_planilla(ctx, sheet_id, gid, t)
+    filas = leer_csv(ctx, sheet_id, gid)             # recién antes de escribir: en la oficina también la están usando
+    celda = lambda f, que: f[_DEN[que]] if len(f) > _DEN[que] else ""
+    ya = next((i for i, f in enumerate(filas) if clave_ex(celda(f, "ex")) == clave_ex(ex)), None)
+    if ya is not None:
+        return f"Ya estaba en la fila {ya + 1} de «{hoja}»"
+    ultima = max((i for i, f in enumerate(filas) if clave_ex(celda(f, "ex"))), default=None)
+    if ultima is None:
+        raise RuntimeError(f"No encontré las denuncias anteriores en la pestaña «{hoja}»: no escribo nada.")
+    nombres = [x for x in re.split(r"\s+-\s+", partes) if x]
+    iguales = [f for f in filas[:ultima + 1] if _norm(celda(f, "denunciado")) == _norm(partes)
+               and all(_norm(x) in _norm(celda(f, "descripcion")) for x in nombres)]
+    como = iguales[-1] if iguales else None
+    fila = ultima + 1                                # (se saltean las que alguien esté cargando en este momento)
+    while fila < len(filas) and any(celda(filas[fila], q).strip() for q in _DEN):
+        fila += 1
+    valores = {"presentada": fecha_ddmmaaaa(caso.get("fecha_presentacion")), "apertura": abierto, "ex": ex_formato_planilla(ex),
+               "denunciante": celda(como, "denunciante") if como else (caso.get("empresa") or "").upper(),
+               "denunciado": celda(como, "denunciado") if como else partes, "gedo": caso.get("presentacion") or "", "cant": "1",
+               "descripcion": celda(como, "descripcion") if como else "EMOVA C/ " + " / ".join(nombres)}
+    navegador.ultimo_control(t)
+    _ir_a(page, f"B{fila + 1}")
+    _tipear_fila(page, [valores["presentada"], valores["apertura"], None, *(Texto(valores[q]) for q in (
+        "ex", "denunciante", "denunciado", "gedo")), valores["cant"], Texto(valores["descripcion"])])
+    igual = lambda q, v: (fecha_ddmmaaaa(v) == fecha_ddmmaaaa(valores[q]) if q in ("presentada", "apertura") else
+                          clave_ex(v) == clave_ex(ex) if q == "ex" else _norm(v) == _norm(valores[q]))
+    mal = []
+    for _ in range(6):                               # verificación: volver a leer
+        time.sleep(2.5)
+        filas = leer_csv(ctx, sheet_id, gid)
+        f = filas[fila] if len(filas) > fila else []
+        mal = [q for q in _DEN if not igual(q, celda(f, q))]
+        if not mal:
+            return f"Fila {fila + 1} nueva en «{hoja}»"
+    raise RuntimeError(f"Escribí la denuncia en la fila {fila + 1} de «{hoja}» pero quedó distinta en: {', '.join(mal)} (revisala).")
+
+
+def denuncias_anotadas(ctx, url, horas):
+    """¿Cuáles de esos mails («14/12, 19:17») ya tienen su denuncia de EMOVA abierta en el Word? (la pudo haber hecho otra
+    persona de la oficina). Devuelve {hora: renglón}."""
+    doc_id, res = id_documento(url), {}
+    pars = [p for p in _parrafos(_descargar_docx(ctx, doc_id)) if re.match(r"\W*APERTURA\b.*\bEMOVA\b", p, re.I)] if doc_id and horas else []
+    for h in horas:
+        m = re.match(r"\D*(\d{1,2})/(\d{1,2})\D+(\d{1,2})[:.](\d{2})", h)
+        if not m:
+            continue
+        dia, mes, hora, minuto = (int(x) for x in m.groups())
+        rx = re.compile(rf"(?<!\d)0?{dia}\s*[/.-]\s*0?{mes}(?:[/.-]\d{{2,4}})?\D{{1,14}}0?{hora}\s*[:.]\s*{minuto:02d}(?!\d)")
+        ya = next((p for p in pars if rx.search(p)), "")
+        if ya:
+            res[h] = ya
+    return res
+
+
 def _numero_de(doc):
     """'IF-2026-01234567-GCABA-DGRDT' → '1234567' (para comparar documentos escritos con o sin ceros y espacios)."""
     m = re.search(r"[A-Z]{2,6}\s*-\s*\d{4}\s*-\s*0*(\d{4,9})", str(doc or ""), re.I)
@@ -387,7 +479,8 @@ def agendar_planilla(ctx, url, datos, estado_mail, t):
             raise RuntimeError("El expediente ya tiene las 16 audiencias cargadas en la planilla.")
         navegador.ultimo_control(t)
         _ir_a(page, f"{letra(libre)}{fila_ex + 1}")
-        _tipear_fila(page, [fecha_aud, True if virtual else False, doc, hoy_s])
+        # (en la audiencia física, si vinieron las dos partes, quedaron notificadas ahí mismo: va la fecha del acta)
+        _tipear_fila(page, [fecha_aud, True if virtual else False, doc, fecha_ddmmaaaa(caso.get("fecha_notificacion")) or hoy_s])
         res = f"Fila {fila_ex + 1}: audiencia en columna {letra(libre)}"
         verif_fila, verif_col = fila_ex, libre
 
@@ -641,9 +734,11 @@ def _ya_anotado(pars, caso, marcado):
 
 def _completar_renglon(ctx, doc_id, pars, i, marcado, dia, t):
     """El renglón ya estaba. Si había quedado algo pendiente al final (en rojo), lo actualiza con lo que se hizo ahora."""
-    viejo = re.search(r"PENDIENTE (?:NOTIF\. EN GEDO|TAD|VINCULAR)\b.*$", pars[i])
+    viejo = re.search(r"PENDIENTE (?:NOTIF\. EN GEDO|TAD|VINCULAR|REMITIR)\b.*$", pars[i])
     queda = re.search(r"\{\{(.+?)\}\}\s*$", marcado)
     nuevo = queda.group(1) if queda else "VINCULADO." if re.search(r"\bVINCULAD[OA]", marcado) else ""
+    if not queda and re.search(r"\bREMITIDO A GT\b", marcado):                  # las denuncias: vinculado y pase
+        nuevo = "REMITIDO A GT" if re.search(r"\bVINCULAD[OA]", pars[i]) else "VINCULADO. REMITIDO A GT"
     if not viejo or viejo.group(0).strip() == nuevo:
         return f"Ya estaba anotado el {dia.lower()}: no lo repito"
     viejo = viejo.group(0).strip()
@@ -652,7 +747,7 @@ def _completar_renglon(ctx, doc_id, pars, i, marcado, dia, t):
     _buscar_en_docs(page, viejo, 1 + sum(p.count(viejo) for p in pars[:i]))      # queda seleccionado
     if not queda:
         _color(page, "0, 0, 0")
-        if _negrita_activa(page):
+        if not marcado.endswith("**") and _negrita_activa(page):
             page.keyboard.press("Control+b")
             time.sleep(0.2)
     if nuevo:
@@ -712,8 +807,9 @@ def marcar_apertura(texto, empresa=""):
     return (f"**{s[:fin]}**" if fin else "") + s[fin:corte] + (f"{{{{{s[corte:]}}}}}" if cola else "")
 
 
-def agendar_apertura_word(ctx, url, texto, caso, t, fecha=None):
-    """El renglón de la apertura, en el día de hoy del Word de seguimiento."""
+def agendar_apertura_word(ctx, url, texto, caso, t, fecha=None, marcado=None):
+    """El renglón de la apertura, en el día de hoy del Word de seguimiento. `marcado`: el mismo renglón con su formato,
+    si no es el de las aperturas de los sindicatos."""
     doc_id = id_documento(url)
     if not doc_id:
         raise RuntimeError("El link del Word de seguimiento no es válido.")
@@ -721,9 +817,12 @@ def agendar_apertura_word(ctx, url, texto, caso, t, fecha=None):
         raise RuntimeError("Falta el número de expediente en el texto de la apertura.")
     pars = _parrafos(_descargar_docx(ctx, doc_id))
     dia = _apertura_anotada(pars, texto)
+    if dia and marcado:                       # si le había quedado algo pendiente, lo completa
+        i = next(i for i, p in enumerate(pars) if re.match(r"^\W*APERTURA", p, re.I) and clave_ex(p) == clave_ex(texto))
+        return _completar_renglon(ctx, doc_id, pars, i, marcado, dia, t)
     if dia:
         return f"Ya estaba anotada el {dia.lower()}"
-    return _agregar_renglon(ctx, doc_id, marcar_apertura(texto, caso.get("empresa") or ""), pars, t, fecha)
+    return _agregar_renglon(ctx, doc_id, marcado or marcar_apertura(texto, caso.get("empresa") or ""), pars, t, fecha)
 
 
 def _agregar_renglon(ctx, doc_id, marcado, pars, t, fecha=None):

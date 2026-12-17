@@ -116,6 +116,9 @@ _MARCAR_ENVIADOS = r"""(buzon) => {
   }
   return -1;
 }"""
+# la búsqueda mira todo el buzón, no solo los enviados: también trae respuestas automáticas, rebotes y reenvíos
+RX_NO_ORIGINAL = re.compile(r"(^|\s)(re|rv|fwd?|tr)\s*:\s*$|respuesta autom|no se puede entregar|automatic reply|undeliverable", re.I)
+_SALIR = "button[aria-label^='Salir de la b']:visible, button[aria-label^='Exit search']:visible"      # está solo mientras se busca
 
 
 def _plano(x):
@@ -143,7 +146,7 @@ def _filas(page, numero):
         i = e.upper().find("EX-")
         para, resto = (e[:i], e[i:]) if i > 0 else ("", e)
         corte = resto.find(" " + f["corta"] + " ") if f["corta"] else -1      # «asunto 09:16 primeras palabras del mail»
-        res.append({"i": f["i"], "etiqueta": f["etiqueta"], "cuando": f["cuando"],
+        res.append({"i": f["i"], "etiqueta": f["etiqueta"], "cuando": f["cuando"], "original": not RX_NO_ORIGINAL.search(para),
                     "para": [x.strip() for x in para.split(";") if x.strip()],
                     "emails": [x for x in dict.fromkeys(x.lower() for x in RX_EMAIL.findall(para)) if not x.endswith("buenosaires.gob.ar")],
                     "asunto": (resto[:corte] if corte > 0 else resto[:170]).strip()})
@@ -152,16 +155,33 @@ def _filas(page, numero):
 
 def _enviados(page, numero, cfg, t):
     """Busca un número en «Elementos enviados» del buzón compartido y deja la lista a la vista. Devuelve sus filas."""
+    return _buscar(page, numero, lambda: _filas(page, numero), cfg, t)
+
+
+def _buscar(page, consulta, leer, cfg, t):
+    """Busca en el buzón compartido y deja la lista a la vista. `leer()`: las filas que sirven."""
     for recargar in (False, True):
         try:
-            return _buscar_enviados(page, numero, cfg, t, recargar)
+            return _buscar_enviados(page, consulta, leer, cfg, t, recargar)
         except Exception as e:
             if recargar:
                 raise
             t.anotar(f"Outlook: recargo y vuelvo a buscar ({str(e).splitlines()[0][:120]})")
 
 
-def _buscar_enviados(page, numero, cfg, t, recargar):
+RX_VACIO = re.compile(r"\bnada\b|sin resultados|no (hay|encontramos|se encontraron) resultados|nothing|no results", re.I)
+
+
+def _sin_resultados(page):
+    """¿Outlook dice que no encontró nada? (mientras busca, en ese mismo lugar dice «Buscando…»)"""
+    try:
+        e = page.locator("#EmptyState_MainMessage:visible").first
+        return bool(e.count() and RX_VACIO.search(e.inner_text(timeout=2000)))
+    except Exception:
+        return False
+
+
+def _buscar_enviados(page, consulta, leer, cfg, t, recargar):
     buzon = _buzon(cfg)
     nodo = page.locator("[role=treeitem]").filter(has_text=re.compile(re.escape(buzon), re.I)).first
     if recargar or not RX_ABIERTO.search(page.url or "") or not nodo.count():
@@ -178,19 +198,37 @@ def _buscar_enviados(page, numero, cfg, t, recargar):
     caja = page.locator("#topSearchInput, input[aria-label*='Buscar'], input[placeholder*='Buscar']").first
     caja.wait_for(state="visible", timeout=20000)
     caja.click(timeout=10000)
-    caja.fill(numero)
+    caja.fill(consulta)
     caja.press("Enter")
-    fin = time.time() + 25              # aparecen las filas, o el aviso de que no hay nada
+    fin, vacio = time.time() + 25, 0    # aparecen las filas, o el aviso de que no hay nada
     while time.time() < fin:
         navegador.pausa(page, 1)
-        if _filas(page, numero):
+        if leer():
             navegador.pausa(page, 1.5)  # que termine de llegar la lista
-            return _filas(page, numero)
-        if page.get_by_text(re.compile(r"No (encontramos|se encontr|hay) (nada|resultados)", re.I)).count():
+            return leer()
+        vacio = vacio + 1 if _sin_resultados(page) else 0
+        if vacio >= 3:                  # lo dice tres segundos seguidos: no hay
             return []
     if not recargar:
         raise RuntimeError("la búsqueda no respondió")
     return []
+
+
+def cuando_llego(page, archivo, cfg, t, maximo=6):
+    """Día y hora de los mails del buzón compartido que traen ese PDF (se busca por el nombre del adjunto). Solo lee la
+    lista: no abre ninguno ni lo marca como leído. Devuelve ["Lun 14/12/2026 19:27", …]."""
+    nombre = re.sub(r"\s*\(\d+\)(?=\.pdf$)", "", os.path.basename(archivo or "").replace('"', " "), flags=re.I).strip()
+    if len(_plano(nombre)) < 6:
+        return []
+    salir = page.locator(_SALIR).first
+    leer = lambda: [f for f in page.evaluate(_FILAS) if f["cuando"]] if salir.count() else []
+    cuando = list(dict.fromkeys(f["cuando"] for f in _buscar(page, f'attachment:"{nombre}"', leer, cfg, t)))[:maximo]
+    t.anotar(f"Outlook: «{nombre}» " + ("llegó el " + " · ".join(cuando) if cuando else "no está en ningún mail de la lista"))
+    try:
+        salir.click(timeout=5000)          # vuelve a «Elementos enviados»: los que están sin leer no quedan a la vista
+    except Exception:
+        pass
+    return cuando
 
 
 def buscar_mails_previos(page, expediente, cfg, t, maximo=15):
@@ -211,7 +249,7 @@ def ya_enviado(page, notif, expediente, documento, cfg, t, menos=()):
     for f in _enviados(page, _numero_ex(expediente), cfg, t):
         mismo = _plano(f["asunto"]) == asunto or (bool(doc) and doc in f["asunto"].replace("-", ""))
         # (Outlook muestra algunos destinatarios por el nombre: si no hay ninguna dirección a la vista, alcanza con el asunto)
-        if mismo and f["cuando"] not in menos and (not f["emails"] or mios & set(f["emails"])):
+        if mismo and f["original"] and f["cuando"] not in menos and (not f["emails"] or mios & set(f["emails"])):
             return {"asunto": f["asunto"], "para": f["para"], "cuando": f["cuando"]}
     return None
 
