@@ -2018,7 +2018,7 @@ function renderAuto(){
     ${F&&!F.numero?`<label class="chk"><input type="checkbox" checked disabled> GEDO: generar el acta escaneada (ACTFO) y firmarla</label>`:""}
     <div${hayMail?"":' style="display:none"'}>
     <label class="chk"><input type="checkbox" id="pMail" ${hayMail?"checked":"disabled"}> Enviar el mail desde Outlook web</label>
-    <label class="chk"><input type="checkbox" id="pPdf" checked> Guardar el PDF del mail enviado</label>
+    <label class="chk"><input type="checkbox" id="pPdf" checked> <span id="pPdfTxt">Guardar el PDF del mail enviado</span></label>
     <label class="chk"><input type="checkbox" id="pGedo" checked> GEDO: Notificación fehaciente (firmar y descargar)</label>
     </div>
     ${hayTad?`<label class="chk"><input type="checkbox" id="pTad" checked> 🏛️ TAD: notificar a la empresa por CUIT (Notificaciones electrónicas) y descargar la notificación</label>`:""}
@@ -2029,8 +2029,10 @@ function renderAuto(){
     <div id="pruebaBox"></div>
     <button class="btn go" id="btnAuto">${textoBoton()}</button>
     <div class="pasos" id="pasosBox"></div>`;
-  const encadenar=()=>{ const m=$("pMail").checked, p=m&&$("pPdf").checked, g=p&&$("pGedo").checked, tad=!!($("pTad")&&$("pTad").checked);
-    $("pPdf").disabled=!m; $("pGedo").disabled=!p; $("pVinc").disabled=!(g||tad||F); revalidar(); };
+  // sin «Enviar el mail» (porque lo mandaste vos): el agente lo busca en Enviados y sigue con su PDF, GEDO y la vinculación
+  const encadenar=()=>{ const m=$("pMail").checked, p=hayMail&&$("pPdf").checked, g=p&&$("pGedo").checked, tad=!!($("pTad")&&$("pTad").checked);
+    $("pPdfTxt").textContent = m||!hayMail ? "Guardar el PDF del mail enviado" : "Ya lo mandé yo: buscarlo en Enviados y guardar su PDF";
+    $("pPdf").disabled=!hayMail; $("pGedo").disabled=!p; $("pVinc").disabled=!(g||tad||F); revalidar(); };
   $("pMail").onchange=encadenar; $("pPdf").onchange=encadenar; $("pGedo").onchange=encadenar; if($("pTad")) $("pTad").onchange=encadenar;
   encadenar();
   if(AUTO.cfg && AUTO.cfg.vincular===false) $("pVinc").checked=false;
@@ -2216,14 +2218,15 @@ async function lanzarAuto(){
   if(v.some(x=>x.nivel==="error")){ toast("Corregí lo marcado en rojo antes de enviar","err"); return; }
   // Ya no se frena por falta de sesión: cada paso del agente espera con ✋ a que inicies sesión y la
   // Ventana remota se abre sola con el login (antes cada 🚀 abría otra pestaña de login y no seguía).
-  const faltaOutlook = !AUTO.ses.outlook && $("pMail").checked;
+  const manda=$("pMail").checked && !$("pMail").disabled, busca=!manda && $("pPdf").checked && !$("pPdf").disabled && !(AUTO.cfg||{}).modo_prueba;
+  const faltaOutlook = !AUTO.ses.outlook && (manda || busca);
   const F=LAST_OUT.fisica||null, acta=F && !F.numero, sinAviso=F && !UI.notifs.length;
   if(F && !(parseFloat(AUTO.version)>=2.3)){ toast("El agente todavía no tiene esta función: hay que actualizarlo","err"); return; }
   const faltaGedo = !AUTO.ses.gedo && (acta || ($("pGedo").checked && !$("pGedo").disabled));
   const faltan=[faltaOutlook&&"Outlook", faltaGedo&&"SADE/GEDO"].filter(Boolean);
   const cfg=AUTO.cfg||{};
   const mails=UI.notifs.filter(u=>!u.esTAD);
-  const resumen=mails.map(u=>"• Para: "+(cfg.modo_prueba?(cfg.correo_prueba+"  (PRUEBA, en vez de: "+parseEmails(u.dest.value).join(", ")+")"):parseEmails(u.dest.value).join(", "))+
+  const resumen=!(manda||busca) ? "" : (busca?"📥 El mail ya lo mandaste vos: lo busco en Enviados y sigo con lo demás.\n":"")+mails.map(u=>"• Para: "+(cfg.modo_prueba?(cfg.correo_prueba+"  (PRUEBA, en vez de: "+parseEmails(u.dest.value).join(", ")+")"):parseEmails(u.dest.value).join(", "))+
     "\n  Asunto: "+u.asunto.value.trim()+"\n  Adjuntos: "+([...u.adjSel].join(", ")||"(ninguno)")).join("\n\n");
   const tadsTxt=($("pTad")&&$("pTad").checked) ? UI.notifs.filter(u=>u.esTAD).map(u=>{ const b=leerBloqueTad(u.tad.value);
     return "• TAD a CUIT "+b.cuit+" ("+(b.empresa||u.n.para||"empresa")+")\n  Documentos: "+b.documentos; }).join("\n\n") : "";
@@ -2235,7 +2238,7 @@ async function lanzarAuto(){
   const turno = (otros ? `\n\n⏳ El agente está con otro trabajo: este queda en la cola y empieza apenas termine.` : "")+
     ((AUTO.ses||{}).sadeCaido && !cfg.modo_prueba ? `\n\n⛔ Ahora está caído ${AUTO.ses.sadeCaido}. El agente prueba hasta ${cfg.descartar_min||10} minutos y, si no vuelve, descarta el trabajo sin enviar nada (también te ofrece mandar solo el mail).` : "");
   const login = faltan.length ? "\n\n🔐 Todavía no iniciaste sesión en "+faltan.join(" y ")+": el agente te lo va a pedir cuando llegue a ese paso (se abre sola la Ventana remota)." : "";
-  if(!confirm((cfg.modo_prueba?"🧪 MODO PRUEBA\n\n":"")+(F?"Audiencia física. Se va a hacer:":"Se va a ENVIAR:")+"\n\n"+[actaTxt,resumen,tadsTxt].filter(Boolean).join("\n\n")+(sinAviso?"\n\n📭 No se notifica a nadie.":"")+pase+(avisos?"\n\nAvisos:\n"+avisos:"")+turno+login+"\n\n¿Confirmás?")) return;
+  if(!confirm((cfg.modo_prueba?"🧪 MODO PRUEBA\n\n":"")+(F?"Audiencia física. Se va a hacer:":manda?"Se va a ENVIAR:":"Se va a hacer:")+"\n\n"+[actaTxt,resumen,tadsTxt].filter(Boolean).join("\n\n")+(sinAviso?"\n\n📭 No se notifica a nadie.":"")+pase+(avisos?"\n\nAvisos:\n"+avisos:"")+turno+login+"\n\n¿Confirmás?")) return;
   const quien=claveCaso();
   AUTO.corriendo=true; AUTO.caso=quien; revalidar();
   $("btnAuto").textContent="⏳ Trabajando…";

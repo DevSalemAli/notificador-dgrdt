@@ -25,6 +25,13 @@ RX_LOGIN = re.compile(r"login\.|microsoftonline", re.I)
 
 RX_CUERPO = re.compile(r"^(Cuerpo del mensaje|Message body)", re.I)
 RX_ENVIAR = re.compile(r"^(Enviar|Send)$", re.I)
+RX_ACEPTAR = re.compile(r"^(Aceptar|OK)$", re.I)
+# «Espere a enviar · Los datos adjuntos aún se están cargando. Puede enviar el mensaje cuando esté adjunto.»
+RX_CARGANDO = re.compile(r"a[uú]n se est[aá]n? cargando|espere a enviar|still (being )?(uploading|loading)|wait to send", re.I)
+
+
+class NoSalio(Exception):
+    """Outlook no envió el mail (la redacción sigue abierta)."""
 
 
 # Intercepta window.print() de Outlook (que imprime desde un iframe) y guarda el HTML a imprimir.
@@ -305,8 +312,12 @@ def enviar(page_outlook, notif, adjuntos, cfg, prueba, t):
 
         navegador.ultimo_control(t)                 # si lo descartaron (o ya quedó viejo), no sale
         hora_envio = dt.datetime.now()
-        page.get_by_role("button", name=RX_ENVIAR).first.click()
-        _esperar_envio(page, t)
+        boton = page.get_by_role("button", name=RX_ENVIAR).first
+        boton.click()
+        try:
+            _esperar_envio(page, t, boton)
+        except NoSalio as e:
+            raise RuntimeError(f"No salió el mail: {e}. Quedó guardado en Borradores de Outlook, sin enviar.") from None
         t.anotar("Mail enviado: " + asunto)
         return {"para": dest, "asunto": asunto, "hora": hora_envio.isoformat(timespec="seconds"),
                 "adjuntos": [os.path.basename(a) for a in adjuntos]}
@@ -408,7 +419,12 @@ def _adjuntar(page, rutas, t):
         navegador.pausa(page, 1)
     else:
         raise RuntimeError("Los adjuntos no terminaron de subir a Outlook.")
-    navegador.pausa(page, 1)
+    # el tamaño aparece enseguida, pero la subida puede seguir (si se aprieta «Enviar» antes, Outlook frena el envío)
+    barra = page.get_by_role("progressbar")
+    fin = time.time() + 60
+    while time.time() < fin and any(barra.nth(i).is_visible() for i in range(min(barra.count(), 6))):
+        navegador.pausa(page, 1)
+    navegador.pausa(page, 1.5)
     t.anotar("Adjuntos: " + ", ".join(nombres))
 
 
@@ -426,30 +442,74 @@ def _verificar_antes_de_enviar(page, dest, asunto, remitente, adjuntos, texto, t
             raise RuntimeError("El remitente no quedó en " + remitente)
 
 
-def _esperar_envio(page, t):
-    fin = time.time() + 90
+def _cartel(page):
+    """El cartel de Outlook que está a la vista, o None."""
+    for rol in ("alertdialog", "dialog"):
+        d = page.get_by_role(rol)
+        for i in range(min(d.count(), 6)):
+            if d.nth(i).is_visible():
+                return d.nth(i)
+    return None
+
+
+def _redaccion_abierta(page):
+    """¿Sigue a la vista la redacción? Con un cartel abierto Outlook esconde el resto de la página para los lectores de
+    pantalla (aria-hidden): por eso se busca incluyendo lo escondido y se mira si se ve en pantalla."""
+    c = page.get_by_role("textbox", name=RX_CUERPO, include_hidden=True)
+    return any(c.nth(i).is_visible() for i in range(min(c.count(), 4)))
+
+
+def _esperar_envio(page, t, boton=None, tope_s=180):
+    """Espera que Outlook cierre la redacción: eso es «enviado». Si avisa que los adjuntos todavía se están cargando,
+    acepta, espera y vuelve a apretar «Enviar» (`boton`). Nunca da por enviado un mail que sigue en pantalla: el 17/12 un
+    cartel así escondió la redacción, se tomó por enviado y el mail quedó en Borradores. Lanza NoSalio."""
+    fin, reenvios, visto, fallas = time.time() + tope_s, 0, "", 0
     while time.time() < fin:
         if page.is_closed():
             return
         try:
-            # cartelito de Outlook antes de enviar (ej. "¿olvidó adjuntar?")
-            dlg = page.get_by_role("dialog").filter(has_text=re.compile(r"adjunt|attach", re.I))
-            if dlg.count() and dlg.first.is_visible():
-                t.anotar("Outlook preguntó: " + dlg.first.inner_text()[:200].replace("\n", " "))
-                b = dlg.first.get_by_role("button", name=re.compile(r"^(Enviar|Send)", re.I)).first
-                if b.count():
-                    b.click()
-            if not page.get_by_role("textbox", name=RX_CUERPO).count():
-                return  # la redacción se cerró: enviado
-            txt = page.locator("body").inner_text(timeout=3000)
-            if re.search(r"(no se pudo enviar|couldn't be sent|could not be sent)", txt, re.I):
-                raise RuntimeError("Outlook dice que no se pudo enviar el mensaje.")
-        except RuntimeError:
+            d = _cartel(page)
+            txt = re.sub(r"\s+", " ", d.inner_text(timeout=3000)).strip() if d is not None else ""
+            if d is not None and RX_CARGANDO.search(txt):
+                if reenvios >= 12:
+                    raise NoSalio("Outlook sigue diciendo que los adjuntos se están cargando")
+                t.anotar("Outlook: los adjuntos todavía se estaban cargando; espero y vuelvo a apretar «Enviar».")
+                d.get_by_role("button", name=RX_ACEPTAR).first.click(timeout=5000)
+                navegador.pausa(page, 5)
+                if boton is not None and _redaccion_abierta(page):
+                    navegador.ultimo_control(t)
+                    boton.click(timeout=10000)
+                    reenvios += 1
+                continue
+            if d is not None and re.search(r"adjunt|attach", txt, re.I):
+                b = d.get_by_role("button", name=re.compile(r"^(Enviar|Send)", re.I)).first
+                if b.count():                       # «¿olvidó adjuntar?» → enviar igual
+                    t.anotar("Outlook preguntó: " + txt[:200])
+                    b.click(timeout=5000)
+                    navegador.pausa(page, 2)
+                    continue
+            # la redacción se cerró: enviado. Sin cartel vale lo de siempre (no hay cuerpo del mensaje a la vista); con un
+            # cartel abierto, además no tiene que verse en pantalla (el cartel lo esconde sin cerrarlo)
+            if not page.get_by_role("textbox", name=RX_CUERPO).count() and (d is None or not _redaccion_abierta(page)):
+                return
+            if d is not None and txt != visto:
+                visto = txt
+                t.anotar("Outlook muestra un cartel: " + txt[:200])
+            if d is None:
+                cuerpo = page.locator("body").inner_text(timeout=3000)
+                if re.search(r"(no se pudo enviar|couldn't be sent|could not be sent)", cuerpo, re.I):
+                    raise NoSalio("Outlook dice que no se pudo enviar el mensaje")
+            fallas = 0
+        except NoSalio:
             raise
         except Exception:
-            return
+            if page.is_closed():
+                return
+            fallas += 1
+            if fallas > 10:
+                raise NoSalio("no pude ver si Outlook lo mandó")
         navegador.pausa(page, 1)
-    raise RuntimeError("Outlook no confirmó el envío (revisá en la Ventana remota si salió).")
+    raise NoSalio("Outlook no lo mandó" + (f" (muestra: «{visto[:160]}»)" if visto else ""))
 
 
 # ----------------------------------------------------------------- PDF del enviado
@@ -510,7 +570,7 @@ def pdf_del_enviado(page, notif, info_envio, carpeta, prueba, t):
     if item is None and re.search(r"EX-\d{4}-\d{5,9}", asunto):
         item = _enviado_antes(page, asunto, cuando, config.cargar(), t)
     if item is None:
-        raise RuntimeError("No encontré el mail en Elementos enviados.")
+        raise RuntimeError("No encontré el mail en Elementos enviados: puede que no haya salido (fijate en Borradores).")
     item.click()
     navegador.pausa(page, 2.5)
     titulo_pag = page.title() or ""

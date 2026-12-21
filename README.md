@@ -70,6 +70,11 @@
 >
 > **Retomar**: si repetís un caso que ya se trabajó (mismo EX y mismo asunto o documento, últimas 36 h), pregunta
 > «¿Sigo solo con lo que faltó?» para no mandar dos veces el mismo mail ni duplicar la agenda.
+> Un mail solo cuenta como enviado si Outlook cerró la redacción: si avisa «Espere a enviar, los datos adjuntos aún se
+> están cargando», el agente acepta, espera y lo vuelve a mandar; si igual no sale, el paso queda en error y el mail queda en
+> Borradores (no se agenda nada). Al retomar, un mail que nunca apareció en Enviados se vuelve a buscar en Outlook antes de
+> darlo por hecho. **¿Lo mandaste vos?** Destildá «Enviar el mail» y dejá tildado «Ya lo mandé yo: buscarlo en Enviados»:
+> el agente lo encuentra y sigue con el PDF, GEDO, la vinculación y la agenda.
 >
 > **☁️ Agente en la nube** (para usarlo desde una PC donde no se puede instalar nada, como la del trabajo): el agente
 > corre en un servidor gratis (Oracle Cloud «Always Free», Ubuntu) instalado con `servidor/instalar.sh`. En la web,

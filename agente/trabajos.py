@@ -571,7 +571,7 @@ def _usar_lo_hecho(tipo, i, p, previo, estado_mail, estado_tad, finales, t):
     """Paso que ya se hizo en el trabajo anterior: no se repite, pero se usan sus resultados."""
     archivos = [a for a in (previo.get("archivos") or []) if a and os.path.isfile(a)]
     detalle = re.sub(r"^(Ya estaba hecho: )+", "", previo.get("detalle") or "")
-    if tipo == "mail":
+    if tipo in ("mail", "buscar"):
         estado_mail.setdefault(i, {})["enviado"] = True
     elif tipo == "pdf" and archivos:
         estado_mail.setdefault(i, {})["pdf"] = archivos[0]
@@ -701,8 +701,12 @@ def _ejecutar(t, pw_estado):
         plan.append(("acta", 0, t.paso("acta", "GEDO: generar el acta (ACTFO)")))
     for i, n in enumerate(mails):
         sufijo = f" ({n.get('para')})" if len(mails) > 1 and n.get("para") else ""
-        if pasos_ok.get("mail", True):
-            plan.append(("mail", i, t.paso(f"mail{i}", "Enviar mail" + sufijo)))
+        manda = pasos_ok.get("mail", True)
+        # sin «Enviar el mail» pero con su PDF: lo mandaste vos. Se busca en Enviados y se sigue con su PDF, GEDO y vincular
+        busca = not manda and pasos_ok.get("pdf_mail", False) and not prueba
+        if manda or busca:
+            plan.append(("mail" if manda else "buscar", i,
+                         t.paso(f"mail{i}", ("Enviar mail" if manda else "Buscar en Enviados el mail que ya mandaste") + sufijo)))
             if pasos_ok.get("pdf_mail", True):
                 plan.append(("pdf", i, t.paso(f"pdf{i}", "PDF del mail enviado" + sufijo)))
                 if pasos_ok.get("gedo", True):
@@ -746,6 +750,10 @@ def _ejecutar(t, pw_estado):
         hechos = {k: v for k, v in previo["hechos"].items() if k in claves and k != "verificar_ex"}
         if "PENDIENTE" in (hechos.get("word") or {}).get("detalle", ""):
             del hechos["word"]                    # el renglón está, pero con algo pendiente: hay que completarlo
+        # un mail que después no apareció en Enviados (falló su PDF) puede no haber salido: no se da por hecho. Al mandarlo
+        # se mira primero en Outlook si salió y, si salió, pregunta (el 17/12 quedó en Borradores y se tomó por enviado)
+        for k in [k for k in hechos if k.startswith("mail") and "pdf" + k[4:] in claves and "pdf" + k[4:] not in hechos]:
+            del hechos[k]
         # solo si lo ya hecho incluye un ENVÍO o una firma de este mismo trabajo (mail / GEDO / TAD / acta)
         if any(k.startswith(("mail", "gedo", "tad", "acta")) for k in hechos):
             lista = "; ".join(v["titulo"] + (f" ({v['detalle'][:70]})" if v.get("detalle") else "") for v in hechos.values())
@@ -911,6 +919,26 @@ def _ejecutar(t, pw_estado):
         estado_mail[i] = {"enviado": True, **info}
         t.set_paso(p, "ok", "Enviado a " + ", ".join(info.get("para") or []) + (f" · {len(adj)} adjunto/s" if adj else ""))
 
+    def buscar_enviado(p, i):
+        """«Enviar el mail» destildado y su PDF tildado: el mail lo mandaste vos. Se busca en Enviados (mismo asunto o
+        documento y algún destinatario en común) para seguir con su PDF, GEDO y la vinculación."""
+        import navegador
+        if not re.search(r"EX-\d{4}-\d{5,9}", caso.get("expediente") or "", re.I):
+            raise RuntimeError("Sin el número de expediente no puedo buscar en Enviados el mail que mandaste.")
+        page = pw_estado["pagina"]("outlook")
+        usados = {m["cuando"] for m in estado_mail.values() if m.get("cuando")}
+        m = None
+        for vuelta in range(2):                   # recién mandado: Outlook puede tardar un momento en encontrarlo
+            m = outlook.ya_enviado(page, mails[i], caso["expediente"], caso.get("documento_notificado") or "", cfg, t, usados)
+            if m or vuelta:
+                break
+            navegador.pausa(page, 15)
+        if not m:
+            raise RuntimeError(f"No encontré en Enviados el mail de {caso['expediente']} (con el mismo asunto o documento y algún "
+                               "destinatario en común). Si lo acabás de mandar, esperá un minuto y tocá «Notificar» de nuevo.")
+        estado_mail[i] = {"enviado": True, **m}
+        t.set_paso(p, "ok", f"Ya se había mandado ({m['cuando'] or 'está en los enviados'}) a {', '.join(m['para'])[:200]}: uso ese")
+
     def notificacion_en_gedo(p, i):
         pdf_mail = estado_mail.get(i, {}).get("pdf")
         if not pdf_mail:
@@ -1019,7 +1047,7 @@ def _ejecutar(t, pw_estado):
         t.set_paso(p, "ok", f"{len(docs)} documento/s enviados a la impresora")
 
     def agendar(p, donde):
-        envios = [q for tp, _, q in plan if tp in ("mail", "tad")]
+        envios = [q for tp, _, q in plan if tp in ("mail", "buscar", "tad")]
         if acta and not caso.get("documento_notificado"):
             return t.set_paso(p, "omitido", "No se agendó: el acta no se generó en GEDO")
         if envios and all(q["estado"] == "error" for q in envios):    # no se notificó: todavía no hay nada que agendar
@@ -1064,6 +1092,8 @@ def _ejecutar(t, pw_estado):
                 hacer_acta(p)
             elif tipo == "mail":
                 mandar(p, i)
+            elif tipo == "buscar":
+                buscar_enviado(p, i)
             elif tipo == "pdf":
                 if not estado_mail.get(i, {}).get("enviado"):
                     t.set_paso(p, "omitido", "No se envió el mail")
